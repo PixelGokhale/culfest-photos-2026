@@ -107,7 +107,10 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; };
 
-const THUMB = 420, WORK_SIDE = 2000, MIN_FACE = 30;
+// WORK_SIDE: photos are scanned at up to 3000 px, so faces in big group shots stay large enough.
+// MIN_FACE: faces narrower than this (in scan pixels) are ignored. Was 30 at 2000 px, which dropped
+// people at the back of group photos. SCAN_V marks photos scanned with these settings; older ones are re-scanned.
+const THUMB = 420, WORK_SIDE = 3000, MIN_FACE = 20, SCAN_V = 2;
 const PUBLISH_EVERY = Number(F.INDEX_PUBLISH_EVERY) || 200;   // photos per save to GitHub
 const PREFETCH = 3;                                            // photos downloading at the same time
 // owner/repo: from config.js, or worked out from the address (https://OWNER.github.io/REPO/indexer.html)
@@ -119,6 +122,9 @@ const TOKEN_KEY = 'culfestIndexerToken';
 const photosApi = () => String(F.PHOTOS_API_URL || '').trim();
 
 let token = '', head = '', index = null, faceBytes = [], published = 0, pendingThumbs = [], running = false, connected = false;
+const RESCAN = new Map();   // photo number → new faces for photos already on the website (applied when saving)
+let rescansUnsaved = 0;     // re-scans already merged into the face list but not saved yet
+const waiting = () => pendingThumbs.length + RESCAN.size + rescansUnsaved;
 
 $('repoName').textContent = REPO || '(GITHUB_REPO is empty in config.js)';
 $('repoName2').textContent = REPO || 'your photo repo';
@@ -172,7 +178,7 @@ async function connect() {
     if (repo.permissions && repo.permissions.push === false) throw new Error('This token can only read ' + REPO + '. Give it "Contents: Read and write".');
     head = await headSha();
     const r = await readIndex(head);
-    index = r.index; faceBytes = [r.bytes]; published = index.photos.length; pendingThumbs = [];
+    index = r.index; faceBytes = [r.bytes]; published = index.photos.length; pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0;
     try { localStorage.setItem(TOKEN_KEY, token); } catch (_) {}
     connected = true;
     $('ghInfo').innerHTML = `<span class="ok">✔ Connected to ${esc(REPO)}</span>: ${index.photos.length.toLocaleString('en-IN')} photo(s) already on the website.`;
@@ -239,7 +245,7 @@ let LH3 = null;   // can this browser read Drive images directly? (decided on th
 async function driveImage(id) {
   if (LH3 !== false) {
     try {
-      const r = await fetch('https://lh3.googleusercontent.com/d/' + id + '=w' + WORK_SIDE, { referrerPolicy: 'no-referrer' });
+      const r = await fetch('https://lh3.googleusercontent.com/d/' + id + '=s' + WORK_SIDE, { referrerPolicy: 'no-referrer' });
       if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) { LH3 = true; return await r.blob(); }
       if (LH3 === null) LH3 = false;
     } catch (_) { if (LH3 === null) LH3 = false; }
@@ -260,7 +266,7 @@ async function driveImage(id) {
 
 /* ---------- main loop ---------- */
 $('stop').onclick = () => { running = false; $('stop').disabled = true; $('status').textContent = 'Pausing after this photo, then saving to the website…'; };
-window.addEventListener('beforeunload', e => { if (running || pendingThumbs.length) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (running || waiting()) { e.preventDefault(); e.returnValue = ''; } });
 
 $('start').onclick = async () => {
   running = true; ready(); $('stop').disabled = false;
@@ -274,9 +280,13 @@ $('start').onclick = async () => {
     }
     $('status').textContent = 'Reading the Drive folder (a big folder can take a minute)…';
     const folder = await listDrive($('driveUrl').value.trim());
-    const done = new Set(index.photos.map(p => p.d).filter(Boolean));
-    const todo = folder.files.filter(f => !done.has(f.id)).sort((a, b) => (a.p + a.n).localeCompare(b.p + b.n, undefined, { numeric: true }));
-    log(`Drive folder “${folder.folder}”: ${folder.files.length} photo(s), ${folder.files.length - todo.length} already on the website, ${todo.length} to scan.`);
+    // photos already on the website: skip, unless they were scanned by an older version (then scan again)
+    const have = new Map(); index.photos.forEach((p, i) => { if (p.d) have.set(p.d, i); });
+    const todo = folder.files.filter(f => !have.has(f.id) || ((index.photos[have.get(f.id)].v || 1) < SCAN_V && !RESCAN.has(have.get(f.id))))
+      .sort((a, b) => (a.p + a.n).localeCompare(b.p + b.n, undefined, { numeric: true }));
+    const again = todo.filter(f => have.has(f.id)).length;
+    log(`Drive folder “${folder.folder}”: ${folder.files.length} photo(s). ${todo.length - again} new` +
+      (again ? `, ${again} scanned by an older version (scanning again to find missed faces)` : '') + `, ${folder.files.length - todo.length} already done.`);
     if (!todo.length) {
       await publish(day);   // photos scanned earlier whose saving failed
       $('status').innerHTML = `<span class="ok">Nothing new.</span> All ${folder.files.length} photo(s) of this folder are on the website.`; return;
@@ -296,24 +306,26 @@ $('start').onclick = async () => {
       const got = await fetches[i]; fetches[i] = null;
       if (got.e) { failed++; log(`✖ ${f.p}${f.n}: ${got.e.message} (will be tried again next run)`); continue; }
       try {
-        const r = await processPhoto(got.b, f, day);
+        const old = have.has(f.id) ? have.get(f.id) : null;
+        const before = old == null ? 0 : index.photos[old].n;
+        const r = await processPhoto(got.b, f, day, old);
         added++;
-        log(`✔ ${r.name}  ←  ${f.p}${f.n}  (${r.faces} face${r.faces === 1 ? '' : 's'})`);
+        log(`✔ ${r.name}  ←  ${f.p}${f.n}  (${r.faces} face${r.faces === 1 ? '' : 's'}` + (old == null ? ')' : `, was ${before})`));
       } catch (e) { failed++; log(`✖ ${f.p}${f.n}: ${e.message} (will be tried again next run)`); }
-      if (pendingThumbs.length >= PUBLISH_EVERY) await publish(day);
+      if (waiting() >= PUBLISH_EVERY) await publish(day);
     }
     await publish(day);
     $('status').innerHTML = (running ? '<span class="ok">Done!</span> ' : 'Paused. Press Start to continue. ') +
-      `${added} photo(s) added` + (failed ? `, <span class="bad">${failed} could not be read</span> (see the list below; run again to retry)` : '') +
+      `${added} photo(s) scanned` + (failed ? `, <span class="bad">${failed} could not be read</span> (see the list below; run again to retry)` : '') +
       '. The website shows them in about 2 minutes.';
   } catch (e) {
-    $('status').innerHTML = '<span class="bad">' + esc(e.message) + '</span>' + (pendingThumbs.length ? ' Your scanned photos are not lost: press Start again to retry saving.' : '');
+    $('status').innerHTML = '<span class="bad">' + esc(e.message) + '</span>' + (waiting() ? ' Your scanned photos are not lost: press Start again to retry saving.' : '');
   } finally {
     running = false; $('stop').disabled = true; ready(false);
   }
 };
 
-async function processPhoto(blob, f, day) {
+async function processPhoto(blob, f, day, old) {
   const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
   const s = Math.min(1, WORK_SIDE / Math.max(bmp.width, bmp.height));
   const work = document.createElement('canvas'); work.width = Math.round(bmp.width * s); work.height = Math.round(bmp.height * s);
@@ -321,7 +333,8 @@ async function processPhoto(blob, f, day) {
 
   const found = (await FaceEngine.detectThorough(work, 0.55))
     .filter(x => Math.min(x.box[2] - x.box[0], x.box[3] - x.box[1]) >= MIN_FACE);
-  const pi = index.photos.length, name = 'p' + String(pi + 1).padStart(5, '0') + '.jpg';
+  const pi = old == null ? index.photos.length : old;
+  const name = old == null ? 'p' + String(pi + 1).padStart(5, '0') + '.jpg' : index.photos[old].f;
   const bytes = new Int8Array(found.length * 512), faces = [];
   for (let k = 0; k < found.length; k++) {
     const x = found[k];
@@ -331,9 +344,15 @@ async function processPhoto(blob, f, day) {
   }
   const thumb = await resized(work, THUMB, 0.72);
   // only now change the index, so a failed photo leaves nothing half-added
-  index.faces.push(...faces); faceBytes.push(bytes);
-  index.photos.push({ f: name, o: f.n, s: f.s, w: work.width, h: work.height, a: day, n: found.length, kb: Math.round(thumb.size / 1024), d: f.id });
-  pendingThumbs.push({ name, blob: thumb });
+  if (old == null) {
+    index.faces.push(...faces); faceBytes.push(bytes);
+    index.photos.push({ f: name, o: f.n, s: f.s, w: work.width, h: work.height, a: day, n: found.length, kb: Math.round(thumb.size / 1024), d: f.id, v: SCAN_V });
+    pendingThumbs.push({ name, blob: thumb });
+  } else {
+    // already on the website: keep its preview, replace its faces when saving
+    RESCAN.set(pi, { faces, bytes });
+    Object.assign(index.photos[pi], { w: work.width, h: work.height, n: found.length, v: SCAN_V });
+  }
   refreshStats();
   const d = document.createElement('div'); d.innerHTML = `<img src="${URL.createObjectURL(thumb)}"><span>${found.length} 👤</span>`;
   $('preview').prepend(d); while ($('preview').children.length > 12) { URL.revokeObjectURL($('preview').lastChild.querySelector('img').src); $('preview').lastChild.remove(); }
@@ -353,10 +372,24 @@ async function blobSha(blob) {
   const r = await gh(`/repos/${REPO}/git/blobs`, { method: 'POST', body: JSON.stringify({ content: await b64(blob), encoding: 'base64' }) });
   return (await r.json()).sha;
 }
+function concatBytes(list) {
+  const all = new Int8Array(list.reduce((k, b) => k + b.length, 0)); let o = 0;
+  for (const b of list) { all.set(b, o); o += b.length; }
+  return all;
+}
+// swap in the new faces of re-scanned photos (faces and faces.bin stay in the same order)
+function applyRescans() {
+  if (!RESCAN.size) return;
+  const old = concatBytes(faceBytes), faces = [], bytes = [];
+  index.faces.forEach((fc, i) => { if (!RESCAN.has(fc[0])) { faces.push(fc); bytes.push(old.subarray(i * 512, (i + 1) * 512)); } });
+  for (const [, r] of RESCAN) { faces.push(...r.faces); bytes.push(r.bytes); }
+  index.faces = faces; faceBytes = [concatBytes(bytes)]; rescansUnsaved += RESCAN.size; RESCAN.clear();
+}
 async function publish(day) {
-  if (!pendingThumbs.length) return;
-  const n = pendingThumbs.length;
-  $('status').textContent = `Saving ${n} photo(s) to the website…`;
+  if (!waiting()) return;
+  applyRescans();
+  const n = pendingThumbs.length, re = rescansUnsaved;
+  $('status').textContent = `Saving ${n + re} photo(s) to the website…`;
   let lastErr = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
@@ -368,26 +401,25 @@ async function publish(day) {
         if (count !== published) throw Object.assign(new Error('The website\'s photo list was changed by someone else while this was running (two indexers at once?). Reload this page and press Start again; photos that weren\'t saved are scanned again.'), { fatal: true });
         head = now;
       }
-      const zip = new JSZip();
-      for (const t of pendingThumbs) zip.file(t.name, t.blob);
-      const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
-      const all = new Int8Array(faceBytes.reduce((k, b) => k + b.length, 0)); let o = 0;
-      for (const b of faceBytes) { all.set(b, o); o += b.length; }
-      faceBytes = [all];
+      const all = concatBytes(faceBytes); faceBytes = [all];
       index.updated = new Date().toISOString();
-      const first = pendingThumbs[0].name.replace('.jpg', ''), lastN = pendingThumbs[n - 1].name.replace('.jpg', '');
-      const [zSha, iSha, fSha] = await Promise.all([zipBlob, new Blob([JSON.stringify(index)]), new Blob([all])].map(blobSha));
+      const files = [['public/photos/index.json', new Blob([JSON.stringify(index)])], ['public/photos/faces.bin', new Blob([all])]];
+      if (n) {
+        const zip = new JSZip();
+        for (const t of pendingThumbs) zip.file(t.name, t.blob);
+        const first = pendingThumbs[0].name.replace('.jpg', ''), lastN = pendingThumbs[n - 1].name.replace('.jpg', '');
+        files.push([`public/photos/packs/${first}-${lastN}.zip`, await zip.generateAsync({ type: 'blob', compression: 'STORE' })]);
+      }
+      const shas = await Promise.all(files.map(([, b]) => blobSha(b)));
       const base = await (await gh(`/repos/${REPO}/git/commits/${head}`)).json();
-      const tree = await (await gh(`/repos/${REPO}/git/trees`, { method: 'POST', body: JSON.stringify({ base_tree: base.tree.sha, tree: [
-        { path: `public/photos/packs/${first}-${lastN}.zip`, mode: '100644', type: 'blob', sha: zSha },
-        { path: 'public/photos/index.json', mode: '100644', type: 'blob', sha: iSha },
-        { path: 'public/photos/faces.bin', mode: '100644', type: 'blob', sha: fSha }] }) })).json();
+      const tree = await (await gh(`/repos/${REPO}/git/trees`, { method: 'POST', body: JSON.stringify({ base_tree: base.tree.sha,
+        tree: files.map(([path], i) => ({ path, mode: '100644', type: 'blob', sha: shas[i] })) }) })).json();
       const commit = await (await gh(`/repos/${REPO}/git/commits`, { method: 'POST', body: JSON.stringify({
-        message: `Photos: ${day || 'no day'} +${n} (total ${index.photos.length})`, tree: tree.sha, parents: [head] }) })).json();
+        message: `Photos: ${day || 'no day'}` + (n ? ` +${n}` : '') + (re ? ` (${re} re-scanned)` : '') + ` (total ${index.photos.length})`, tree: tree.sha, parents: [head] }) })).json();
       await gh(`/repos/${REPO}/git/refs/heads/${BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
-      head = commit.sha; published = index.photos.length; pendingThumbs = [];
+      head = commit.sha; published = index.photos.length; pendingThumbs = []; rescansUnsaved = 0;
       refreshStats();
-      log(`— saved to the website: +${n} photo(s), ${index.photos.length} in total`);
+      log(`— saved to the website: ` + (n ? `+${n} photo(s)` : '') + (n && re ? ', ' : '') + (re ? `${re} re-scanned` : '') + `, ${index.photos.length} in total`);
       return;
     } catch (e) {
       if (e.fatal || /token|refused|can't find/i.test(e.message)) throw e;
@@ -400,7 +432,7 @@ async function publish(day) {
 function refreshStats() {
   $('stPhotos').textContent = published.toLocaleString('en-IN');
   $('stFaces').textContent = (index ? index.faces.length : 0).toLocaleString('en-IN');
-  $('stWait').textContent = pendingThumbs.length;
+  $('stWait').textContent = waiting();
 }
 ready();
 </script>

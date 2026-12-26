@@ -27,7 +27,7 @@
    ===================================================================== */
 
 // ← Type the SAME PIN as your Admin portal between the quotes, in the Apps Script editor only.
-//   Don't put the real PIN in the copy of this file on GitHub (the repo is public).
+//   Don't put the real PIN in the copy of this file on GitHub (the repo is public).  
 const ADMIN_PIN = '';
 const VERSION = 3;
 
@@ -171,7 +171,7 @@ function originalFile_(id) {
   return { ok: true, mime: blob.getContentType(), name: f.getName(), b64: Utilities.base64Encode(blob.getBytes()) };
 }
 
-/* ?img=ID → a copy of the photo about 2000 px wide (base64) for the Photo Indexer's face scan.
+/* ?img=ID → a copy of the photo about 3000 px wide (base64) for the Photo Indexer's face scan.
    Google makes this copy (it also turns iPhone HEIC into JPEG). Shared images only. */
 function scanImage_(id) {
   if (!/^[\w-]{10,}$/.test(id)) throw new Error('Missing or invalid file id');
@@ -181,7 +181,7 @@ function scanImage_(id) {
   if (a !== DriveApp.Access.ANYONE_WITH_LINK && a !== DriveApp.Access.ANYONE) throw new Error('NOT_SHARED');
   let blob = null;
   try {
-    const r = UrlFetchApp.fetch('https://drive.google.com/thumbnail?sz=w2000&id=' + id, {
+    const r = UrlFetchApp.fetch('https://drive.google.com/thumbnail?sz=w3000&id=' + id, {
       headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true, followRedirects: true });
     const b = r.getBlob();
     if (r.getResponseCode() === 200 && String(b.getContentType()).indexOf('image/') === 0) blob = b;
