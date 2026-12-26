@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Photo Indexer</title>
+<script src="config.js"></script>
+<script src="face-engine.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#f8f0e1; --paper:#fffaf1; --maroon:#7a1c1f; --maroon-d:#4a1115; --gold:#c9a15a; --gold2:#ecd49a; --text:#3a1012; --muted:#7d5a46;
+          --line:color-mix(in srgb, var(--gold) 50%, transparent); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Poppins, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 820px; margin: auto; padding: 24px 18px 60px; }
+  h1 { font: 800 28px Cinzel, serif; color: var(--maroon); margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  .card { background: var(--paper); border: 1.5px solid var(--line); border-radius: 16px; padding: 18px 20px; margin-bottom: 14px; }
+  .card h2 { font: 800 17px Cinzel, serif; color: var(--maroon); margin: 0 0 10px; display: flex; gap: 10px; align-items: center; }
+  .num { width: 28px; height: 28px; border-radius: 50%; background: var(--maroon); color: var(--gold2); display: grid; place-items: center; font: 700 13px Poppins; flex: none; }
+  button, .btn { border: 0; border-radius: 10px; padding: 11px 16px; font: 700 14px Poppins, sans-serif; cursor: pointer; background: var(--maroon); color: var(--gold2); }
+  button.ghost { background: transparent; border: 1.5px solid var(--maroon); color: var(--maroon); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=text], select { padding: 11px; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; font: 15px Poppins; width: 100%; color: var(--text); }
+  label.f { display: block; font-weight: 700; font-size: 13px; margin: 0 0 4px; color: var(--maroon); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .hint { color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .ok { color: #1d6b34; font-weight: 600; }
+  .bad { color: #b42318; font-weight: 600; }
+  .bar { height: 12px; background: #efe3cc; border-radius: 99px; overflow: hidden; margin: 12px 0 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--maroon), var(--gold)); transition: width .2s; }
+  #log { font: 12px ui-monospace, monospace; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+  .stat { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-align: center; }
+  .stat b { display: block; font: 800 24px Cinzel, serif; color: var(--maroon); }
+  .stat span { font-size: 12px; color: var(--muted); }
+  #preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 12px; }
+  #preview div { position: relative; }
+  #preview img { width: 100%; border-radius: 8px; display: block; }
+  #preview span { position: absolute; right: 4px; bottom: 4px; background: var(--maroon); color: var(--gold2); font-size: 11px; padding: 1px 6px; border-radius: 99px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📸 Photo Indexer</h1>
+  <p class="sub">For organisers only. Prepares fest photos for the <b>Find My Photos</b> page. Everything runs on this laptop; nothing is uploaded.</p>
+
+  <div class="card" id="browserWarn" hidden>
+    <p class="bad">This tool needs <b>Google Chrome</b> or <b>Microsoft Edge</b> on a laptop/desktop (it saves files straight into a folder).</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">1</span> Choose the output folder</h2>
+    <p class="hint">In your copy of the repo on this laptop, pick the folder <b>public → photos</b>. Photos you index later are <b>added</b> to what's already there.</p>
+    <div class="row"><button id="pickOut">Choose “photos” folder</button><span id="outInfo" class="hint"></span></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">2</span> Add fest photos</h2>
+    <div class="row" style="margin-bottom:12px;align-items:center">
+      <button type="button" id="pfLoad" style="background:transparent;border:1.5px solid var(--maroon);color:var(--maroon)">📸 Use a day's folder from the Admin portal</button>
+      <select id="pfSel" hidden style="flex:1;min-width:220px"></select>
+      <span id="pfInfo" class="hint"></span>
+    </div>
+    <div class="row" style="margin-bottom:10px;align-items:flex-end">
+      <div style="flex:1;min-width:150px"><label class="f" for="day">Day</label><select id="day"></select></div>
+      <input type="hidden" id="event" value=""><!-- photos are sorted by day only -->
+    </div>
+    <p class="hint" style="margin:-4px 0 10px">Gallery name students will see: <b id="albumName">–</b></p>
+    <div class="row" style="margin-bottom:4px">
+      <div style="flex:1;min-width:220px"><input type="text" id="driveUrl" placeholder="Google Drive folder link with these same photos"></div>
+    </div>
+    <p class="hint" style="margin:0 0 10px">Students download the <b>original, full-quality</b> photos from this Drive folder. Only small thumbnails go to GitHub.
+      Upload the photos to Drive first, share the folder as <b>Anyone with the link → Viewer</b>, and paste its link here.</p>
+    <label class="hint" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="smallPrev" checked>
+      Small previews (about 1000 px) for photos that are <b>not</b> on Drive. Fits 3–4× more photos on GitHub.</label>
+    <div class="row">
+      <label class="btn">Select photos<input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
+      <label class="btn" style="background:transparent;border:1.5px solid var(--maroon);color:var(--maroon)">Select a whole folder<input type="file" id="folder" webkitdirectory multiple hidden></label>
+      <span id="queueInfo" class="hint"></span>
+    </div>
+    <p class="hint">Tip: pick the best shots. Blurry, very dark or duplicate photos only waste space. JPG/PNG only (convert iPhone HEIC first).</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">3</span> Index</h2>
+    <div class="row"><button id="start" disabled>Start indexing</button><button id="stop" class="ghost" disabled>Pause</button><span id="modelInfo" class="hint"></span></div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="hint" id="status">Waiting…</div>
+    <div class="stats">
+      <div class="stat"><b id="stPhotos">0</b><span>photos in index</span></div>
+      <div class="stat"><b id="stFaces">0</b><span>faces found</span></div>
+      <div class="stat"><b id="stSize">0 MB</b><span>size of photos folder</span></div>
+    </div>
+    <div id="preview"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">4</span> Upload to GitHub</h2>
+    <p class="hint">When it says <b>Done</b>, open <b>GitHub Desktop</b> → Commit to main → Push origin. The site rebuilds itself in about 2 minutes (see GUIDE.md). Students can then find these photos.
+      Photos linked to Drive only add a small thumbnail here; keep them in the Drive folder (don't move, rename or unshare them).</p>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const F = window.FEST || {};
+const BIG_SIDE = 1600, SMALL_SIDE = 1000, THUMB = 420, WORK_SIDE = 2000, MIN_FACE = 30;
+let outDir = null, thumbDir = null, index = null, faceBytes = [], queue = [], running = false;
+
+// Browsers that can't save into a folder (Brave, Firefox, Safari, phones) use download mode: results come as one ZIP
+const DOWNLOAD_MODE = !window.showDirectoryPicker;
+let MEM = null;
+function memDir(path) { return { kind: 'directory', name: path.split('/').pop(),
+  async getDirectoryHandle(n) { return memDir(path + '/' + n); },
+  async getFileHandle(n, o) { const p = path + '/' + n; if (!(o && o.create) && !(p in MEM)) { const e = new Error('nf'); e.name = 'NotFoundError'; throw e; }
+    return { name: n, async getFile() { return new File([MEM[p]], n); },
+             async createWritable() { const parts = []; return { async write(d) { parts.push(d); }, async close() { MEM[p] = new Blob(parts); } }; } }; } }; }
+if (DOWNLOAD_MODE) {
+  $('pickOut').textContent = 'Start a new photo set';
+  document.querySelector('#pickOut').closest('.card').querySelector('.hint').innerHTML =
+    'Your browser can\'t save straight into a folder, so the results will <b>download as one ZIP file</b> at the end. ' +
+    'Unzip it and upload everything inside to the <b>public/photos</b> folder of your GitHub repo. ' +
+    'Open this page from the website (not a file on your laptop) so new photos are added to the existing ones.';
+}
+const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; };
+
+/* ---------- gallery name = the Day (days come from config.js) ---------- */
+$('day').innerHTML = '<option value="">No day</option>' + (F.DAYS || []).map(d =>
+  `<option value="${esc(d.name)}">${esc(d.name)}${d.date ? ' (' + esc(d.date) + ')' : ''}</option>`).join('');
+if ((F.DAYS || []).length) $('day').selectedIndex = 1;
+const albumName = () => [$('day').value, $('event').value.trim()].filter(Boolean).join(' · ');
+const showAlbum = () => { $('albumName').textContent = albumName() || '(none: photos are shown without a gallery)'; };
+$('day').onchange = showAlbum; $('event').oninput = showAlbum; showAlbum();
+
+/* ---------- Drive folders saved in the Admin portal (📸 Photos tab) ---------- */
+const photosApi = () => String(F.PHOTOS_API_URL || F.DRIVE_LIST_URL || '').trim();
+let PORTAL_FOLDERS = [];
+async function loadPortalFolders(askPin) {
+  const api = photosApi();
+  if (!api) { $('pfInfo').innerHTML = '<span class="bad">PHOTOS_API_URL is empty in config.js (GUIDE.md, Part 2).</span>'; return; }
+  let pin = '';
+  try { pin = sessionStorage.getItem('photosPin') || ''; } catch (_) {}
+  if (!pin || askPin) { pin = (prompt('Admin PIN (the same as the Admin portal):') || '').trim(); if (!pin) return; }
+  $('pfInfo').textContent = 'Loading…';
+  try {
+    const j = await (await fetch(api, { method: 'POST', body: JSON.stringify({ pin, action: 'photosGet' }) })).json();
+    if (!j.ok) throw new Error(j.error || 'Something went wrong');
+    try { sessionStorage.setItem('photosPin', pin); } catch (_) {}
+    PORTAL_FOLDERS = (j.folders || []).filter(f => f.url);
+    $('pfSel').innerHTML = '<option value="">Choose a day…</option>' + PORTAL_FOLDERS.map((f, i) =>
+      `<option value="${i}">${esc([f.day, f.event].filter(Boolean).join(' · ') || f.name || 'Folder')}${f.error ? ' (⚠ fix in portal)' : ''}</option>`).join('');
+    $('pfSel').hidden = false;
+    $('pfInfo').innerHTML = PORTAL_FOLDERS.length
+      ? `<span class="ok">✔ ${PORTAL_FOLDERS.length} folder(s) from the Admin portal.</span>`
+      : 'No Drive folders saved yet. Add them in the Admin portal → 📸 Photos.';
+  } catch (e) {
+    if (/PIN/i.test(e.message)) { try { sessionStorage.removeItem('photosPin'); } catch (_) {} }
+    $('pfInfo').innerHTML = '<span class="bad">' + esc(e.message) + '</span>';
+  }
+}
+$('pfLoad').onclick = () => loadPortalFolders(false);
+$('pfSel').onchange = () => {
+  const f = PORTAL_FOLDERS[Number($('pfSel').value)];
+  if (!f) return;
+  if (f.day && ![...$('day').options].some(o => o.value === f.day)) $('day').insertAdjacentHTML('beforeend', `<option>${esc(f.day)}</option>`);
+  $('day').value = f.day || '';
+  $('event').value = '';
+  $('driveUrl').value = f.url;
+  showAlbum();
+};
+const modelBases = () => [String(F.MODELS_CDN || '').trim(), 'models/'].filter(Boolean);
+function stopRun() { running = false; $('stop').disabled = true; ready(); }
+
+/* ---------- output folder + existing index ---------- */
+$('pickOut').onclick = async () => {
+  try {
+    if (DOWNLOAD_MODE) {
+      MEM = {}; outDir = memDir('photos');
+      // continue the index already on the website, so new photos are added instead of replacing it
+      try {
+        const [j, b] = await Promise.all(['index.json', 'faces.bin'].map(f => fetch('photos/' + f, { cache: 'no-store' })));
+        const jb = j.ok && b.ok ? await j.blob() : null;
+        // a local dev server answers missing files with an HTML page: treat that as "no index yet"
+        if (jb && !/^\s*</.test(await jb.slice(0, 64).text())) { MEM['photos/index.json'] = jb; MEM['photos/faces.bin'] = await b.blob(); }
+      } catch (_) { /* opened from the laptop: starts a new index */ }
+    }
+    else outDir = await showDirectoryPicker({ mode: 'readwrite', id: 'culfest-photos' });
+    thumbDir = await outDir.getDirectoryHandle('thumbs', { create: true });
+    index = { v: 1, q: 400, updated: '', photos: [], faces: [], albums: {} }; faceBytes = [];
+    try {
+      const j = JSON.parse(await (await (await outDir.getFileHandle('index.json')).getFile()).text());
+      const b = new Int8Array(await (await (await outDir.getFileHandle('faces.bin')).getFile()).arrayBuffer());
+      if (b.length !== j.faces.length * 512) throw new Error('index.json and faces.bin do not match');
+      index = j; index.albums = index.albums || {}; faceBytes = [b];
+      $('outInfo').innerHTML = `<span class="ok">✔ ${esc(outDir.name)}</span>: found ${j.photos.length} photos already indexed, new photos will be added.`;
+    } catch (e) {
+      if (e.name === 'NotFoundError') $('outInfo').innerHTML = `<span class="ok">✔ ${esc(outDir.name)}</span>: empty, a new index will be created.`;
+      else { $('outInfo').innerHTML = `<span class="bad">Problem reading the existing index: ${esc(e.message)}</span>`; outDir = null; }
+    }
+    refreshStats(); ready();
+  } catch (e) { if (e.name !== 'AbortError') alert(e.message); }
+};
+
+function addFiles(list) {
+  const imgs = [...list].filter(f => /\.(jpe?g|png|webp)$/i.test(f.name) && f.size > 20000);
+  queue = queue.concat(imgs);
+  $('queueInfo').textContent = queue.length + ' photo(s) ready';
+  ready();
+}
+$('files').onchange = e => addFiles(e.target.files);
+$('folder').onchange = e => addFiles(e.target.files);
+function ready() { $('start').disabled = !(outDir && queue.length) || running; }
+
+/* ---------- main loop ---------- */
+$('stop').onclick = () => { running = false; $('status').textContent = 'Pausing after this photo…'; };
+$('start').onclick = async () => {
+  running = true; $('start').disabled = true; $('stop').disabled = false;
+  try {
+    if (!FaceEngine.ready()) {
+      $('modelInfo').textContent = 'Loading face models…';
+      await FaceEngine.load(modelBases(), p => $('modelInfo').textContent = 'Loading face models… ' + Math.round(p * 100) + '%');
+      $('modelInfo').textContent = '✔ Models ready';
+    }
+  } catch (e) { $('modelInfo').innerHTML = '<span class="bad">' + esc(e.message) + ' (open this page from the website, or check the models folder)</span>'; stopRun(); return; }
+
+  const done = new Set(index.photos.map(p => p.o + '|' + p.s));
+  const album = albumName();
+  let drive = null;
+  if ($('driveUrl').value.trim()) {
+    try { drive = await loadDrive($('driveUrl').value.trim()); }
+    catch (e) { $('status').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; stopRun(); return; }
+  } else if (!confirm('No Google Drive folder link.\n\nThese photos will be stored on GitHub as compressed copies, so students will NOT get full-quality downloads.\n\nContinue anyway?')) { stopRun(); return; }
+  if (album) { index.albums = index.albums || {}; if (!(album in index.albums)) index.albums[album] = ''; }
+  const total = queue.length; let i = 0, added = 0, onDrive = 0, t0 = performance.now();
+  while (running && queue.length) {
+    const file = queue.shift(); i++;
+    $('bar').style.width = (i / total * 100) + '%';
+    const eta = ((performance.now() - t0) / i) * (total - i) / 60000;
+    $('status').textContent = `Photo ${i} of ${total}: ${file.name}` + (i > 3 ? ` · about ${Math.ceil(eta)} min left` : '');
+    $('queueInfo').textContent = queue.length + ' photo(s) left';
+    if (done.has(file.name + '|' + file.size)) { log('skip (already indexed) ' + file.name); continue; }
+    const driveId = drive ? drive.find(file) : null;
+    if (drive && !driveId) log(`⚠ ${file.name} is not in the Drive folder, so its preview is kept on GitHub`);
+    try {
+      const r = await processPhoto(file, album, driveId);
+      done.add(file.name + '|' + file.size); added++; if (driveId) onDrive++;
+      log(`✔ ${r.f}  ←  ${file.name}  (${r.faces} face${r.faces === 1 ? '' : 's'})${driveId ? '  · Drive' : ''}`);
+      if (added % 20 === 0) await saveIndex();
+    } catch (e) { log('✖ ' + file.name + ': ' + e.message); }
+  }
+  await saveIndex();
+  running = false; $('stop').disabled = true; ready();
+  $('status').innerHTML = queue.length ? 'Paused. Press Start to continue.' : `<span class="ok">Done!</span> Added ${added} photo(s)` + (drive ? ` (${onDrive} linked to Drive)` : '') + '. Now upload the <b>photos</b> folder to GitHub.';
+  if (DOWNLOAD_MODE && !queue.length) await downloadZip();
+};
+
+/* ---------- Google Drive folder → file ids (via photos-api.gs) ---------- */
+async function loadDrive(link) {
+  const api = photosApi();
+  if (!api) throw new Error('PHOTOS_API_URL is empty in config.js. Set up photos-api.gs first (see GUIDE.md, Part 2).');
+  const m = link.match(/folders\/([\w-]{10,})/) || link.match(/[?&]id=([\w-]{10,})/) || link.match(/^([\w-]{10,})$/);
+  if (!m) throw new Error('That does not look like a Google Drive folder link. Open the folder in Drive and copy the link from the address bar.');
+  $('status').textContent = 'Reading the Drive folder (large folders can take a minute)…';
+  let j;
+  try { j = await (await fetch(api + (api.includes('?') ? '&' : '?') + 'folder=' + encodeURIComponent(m[1]))).json(); }
+  catch (e) { throw new Error('Could not reach the photos Google script. Check PHOTOS_API_URL in config.js and that the script is deployed with access "Anyone".'); }
+  if (!j.ok) throw new Error(j.error === 'NOT_SHARED'
+    ? 'That Drive folder is private. In Drive: Share → General access → Anyone with the link → Viewer, then try again.'
+    : 'Drive said: ' + j.error);
+  const byKey = new Map(), byName = new Map();
+  for (const f of j.files) {
+    const n = f.n.toLowerCase();
+    byKey.set(n + '|' + f.s, f.id);
+    byName.set(n, byName.has(n) ? null : f.id);   // a name used twice can only be matched by size
+  }
+  log(`Drive folder “${j.folder}”: ${j.files.length} photo(s) found`);
+  return { find: file => byKey.get(file.name.toLowerCase() + '|' + file.size) || byName.get(file.name.toLowerCase()) || null };
+}
+
+async function processPhoto(file, album, driveId) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  // working copy (good detail for small faces)
+  const s = Math.min(1, WORK_SIDE / Math.max(bmp.width, bmp.height));
+  const work = document.createElement('canvas'); work.width = Math.round(bmp.width * s); work.height = Math.round(bmp.height * s);
+  const wc = work.getContext('2d'); wc.imageSmoothingQuality = 'high'; wc.drawImage(bmp, 0, 0, work.width, work.height); bmp.close && bmp.close();
+
+  const found = (await FaceEngine.detectThorough(work, 0.55))
+    .filter(f => Math.min(f.box[2] - f.box[0], f.box[3] - f.box[1]) >= MIN_FACE);
+  const n = index.photos.length + 1, name = 'p' + String(n).padStart(5, '0') + '.jpg';
+  const pi = index.photos.length;
+  const newBytes = new Int8Array(found.length * 512);
+  for (let k = 0; k < found.length; k++) {
+    const f = found[k];
+    newBytes.set(FaceEngine.quantize(await FaceEngine.embed(work, f.kps)), k * 512);
+    const [x1, y1, x2, y2] = f.box;
+    index.faces.push([pi, ...[x1 / work.width, y1 / work.height, (x2 - x1) / work.width, (y2 - y1) / work.height].map(v => +Math.max(0, v).toFixed(4))]);
+  }
+  // thumbnail always; web-size photo only when it isn't on Drive
+  const small = await resized(work, THUMB, 0.72);
+  let big = null;
+  if (!driveId) {
+    big = $('smallPrev').checked ? await resized(work, SMALL_SIDE, 0.78) : await resized(work, BIG_SIDE, 0.82);
+    await writeFile(outDir, name, big);
+  }
+  await writeFile(thumbDir, name, small);
+  faceBytes.push(newBytes);
+  const photo = { f: name, o: file.name, s: file.size, w: work.width, h: work.height, a: album, n: found.length, kb: Math.round((big || small).size / 1024) };
+  if (driveId) photo.d = driveId;
+  index.photos.push(photo);
+  refreshStats();
+  // preview (last 12)
+  const d = document.createElement('div'); d.innerHTML = `<img src="${URL.createObjectURL(small)}"><span>${found.length} 👤</span>`;
+  $('preview').prepend(d); while ($('preview').children.length > 12) $('preview').lastChild.remove();
+  return { f: name, faces: found.length };
+}
+
+function resized(canvas, side, q) {
+  const s = Math.min(1, side / Math.max(canvas.width, canvas.height));
+  const c = document.createElement('canvas'); c.width = Math.round(canvas.width * s); c.height = Math.round(canvas.height * s);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', q));
+}
+async function writeFile(dir, name, data) {
+  const h = await dir.getFileHandle(name, { create: true }); const w = await h.createWritable();
+  await w.write(data); await w.close();
+}
+async function downloadZip() {
+  $('status').innerHTML += '<br>Preparing your ZIP…';
+  const zip = new JSZip();
+  for (const [path, blob] of Object.entries(MEM)) zip.file(path.replace(/^photos\//, ''), blob);
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'photos-for-github.zip'; a.click();
+  $('status').innerHTML = `<span class="ok">Done!</span> <b>photos-for-github.zip</b> has downloaded. Unzip it, then in your GitHub repo open the <b>photos</b> folder → Add file → Upload files → drag in everything from the unzipped folder (including <b>thumbs</b>) → Commit.
+    <br><button onclick="downloadZip()" style="margin-top:8px">Download the ZIP again</button>`;
+}
+async function saveIndex() {
+  const all = new Int8Array(faceBytes.reduce((n, b) => n + b.length, 0)); let o = 0;
+  for (const b of faceBytes) { all.set(b, o); o += b.length; }
+  faceBytes = [all];
+  index.updated = new Date().toISOString();
+  await writeFile(outDir, 'faces.bin', all);
+  await writeFile(outDir, 'index.json', JSON.stringify(index));
+  log(`— saved index (${index.photos.length} photos, ${index.faces.length} faces)`);
+}
+function refreshStats() {
+  $('stPhotos').textContent = index.photos.length;
+  $('stFaces').textContent = index.faces.length;
+  // kb = thumbnail size for Drive photos, else preview size (+ ~12% for its thumbnail)
+  const kb = index.photos.reduce((n, p) => n + (p.kb || 0) * (p.d ? 1 : 1.12), 0) + index.faces.length * 0.5;
+  $('stSize').textContent = (kb / 1024).toFixed(0) + ' MB';
+  $('stSize').style.color = kb / 1024 > 850 ? '#b42318' : '';
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+</script>
+</body>
+</html>

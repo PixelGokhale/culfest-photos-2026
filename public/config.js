@@ -1,0 +1,51 @@
+// =====================================================================
+//  Settings for the Culfest "Find My Photos" website.
+//  You can edit this file directly on GitHub (✏ button): no rebuild needed.
+//  Keep every ' quote and , comma. If the page goes blank, one is missing.
+// =====================================================================
+window.FEST = {
+  /* ---------- Basic details (same as the main Culfest portal) ---------- */
+  NAME:         'Culfest 2026',
+  SUBTITLE:     'समन्वय',
+  TAGLINE:      'Inter University Cultural Festival',
+  DATES:        '21 – 23 December 2026',
+  COLLEGE_NAME: "St. Xavier's College (Autonomous), Ahmedabad",   // double quotes because of the apostrophe
+  ORGANISER:    'Organised by the Extra Curricular Committee (ECC)',
+  CREDIT:       'Gokhale Rohan',              // footer: "Designed & Developed by ..."
+
+  LOGO:         'images/fest-logo.png',
+  COLLEGE_LOGO: 'images/college-logo.png',
+
+  PHOTO_NOTE: 'Photos were taken at Culfest 2026. To get a photo removed, contact the ECC.',
+
+  /* ---------- Google Drive photo storage (see GUIDE.md, Part 2) ----------
+     The Web app URL of apps-script/photos-api.gs (ends in /exec). Paste the same URL as
+     PHOTOS_API_URL in the Admin portal's config.js: the portal's 📸 Photos tab then controls
+     the Drive folders and opens/closes this site.
+     The Photo Indexer uses it to find photos on Drive, and the website uses it to put
+     the original full-quality files into "Download all". */
+  PHOTOS_API_URL: '',
+
+  /* ---------- Faster model downloads (see GUIDE.md, Part 1, step 6) ----------
+     Serves the two face models from the free jsDelivr network instead of GitHub,
+     which keeps the site well inside GitHub's monthly traffic limit.
+     Format: 'https://cdn.jsdelivr.net/gh/YOUR-GITHUB-NAME/YOUR-REPO@main/public/models/'
+     If it ever fails, the site falls back to its own copy automatically. */
+  MODELS_CDN: 'https://cdn.jsdelivr.net/gh/PixelGokhale/culfest-photos-2026@main/public/models/',
+
+  /* ---------- Face matching strictness ----------
+     strict: photos at or above this score are "your photos".
+     maybe:  photos between maybe and strict go under "Might be you".
+     Strangers' photos showing up?  raise strict (e.g. 0.40).
+     Own photos being missed?       lower strict (e.g. 0.32). */
+  FACE_MATCH: { strict: 0.36, maybe: 0.28 },
+
+  COLORS: { background: '#f8f0e1', maroon: '#7a1c1f', gold: '#c9a15a' },
+
+  /* ---------- Fest days (photos are sorted by day; used by the Indexer) ---------- */
+  DAYS: [
+    { name: 'Day 1', date: '21 Dec' },
+    { name: 'Day 2', date: '22 Dec' },
+    { name: 'Day 3', date: '23 Dec' }
+  ]
+};
