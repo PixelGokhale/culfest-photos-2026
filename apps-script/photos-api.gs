@@ -4,7 +4,7 @@
    What it does
    - Keeps the photo settings you change in the Admin portal (📸 Photos tab):
      the Drive folder of each Day/Event, and whether the photo site is open.
-   - Lets the Photo Indexer find the Drive copy of each photo.
+   - Lets the Photo Indexer list a day's Drive folder and read each photo to scan the faces.
    - Gives the website the original photo for "Download all" (full quality).
 
    SET UP ONCE (on the committee Google account, the one with the photos):
@@ -29,7 +29,7 @@
 // ← Type the SAME PIN as your Admin portal between the quotes, in the Apps Script editor only.
 //   Don't put the real PIN in the copy of this file on GitHub (the repo is public).
 const ADMIN_PIN = '';
-const VERSION = 2;
+const VERSION = 3;
 
 /* ---------- web entry points ---------- */
 
@@ -37,6 +37,7 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   try {
     if (p.settings) return json_(publicSettings_());
+    if (p.img) return json_(scanImage_(String(p.img).trim()));
     if (p.file) return json_(originalFile_(String(p.file).trim()));
     if (p.folder) return json_(listFolder_(String(p.folder).trim()));
     return json_({ ok: true, version: VERSION });
@@ -168,6 +169,28 @@ function originalFile_(id) {
   if (f.getSize() > 40 * 1024 * 1024) throw new Error('TOO_BIG');
   const blob = f.getBlob();
   return { ok: true, mime: blob.getContentType(), name: f.getName(), b64: Utilities.base64Encode(blob.getBytes()) };
+}
+
+/* ?img=ID → a copy of the photo about 2000 px wide (base64) for the Photo Indexer's face scan.
+   Google makes this copy (it also turns iPhone HEIC into JPEG). Shared images only. */
+function scanImage_(id) {
+  if (!/^[\w-]{10,}$/.test(id)) throw new Error('Missing or invalid file id');
+  const f = DriveApp.getFileById(id);
+  if (String(f.getMimeType()).indexOf('image/') !== 0) throw new Error('NOT_IMAGE');
+  const a = f.getSharingAccess();
+  if (a !== DriveApp.Access.ANYONE_WITH_LINK && a !== DriveApp.Access.ANYONE) throw new Error('NOT_SHARED');
+  let blob = null;
+  try {
+    const r = UrlFetchApp.fetch('https://drive.google.com/thumbnail?sz=w2000&id=' + id, {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true, followRedirects: true });
+    const b = r.getBlob();
+    if (r.getResponseCode() === 200 && String(b.getContentType()).indexOf('image/') === 0) blob = b;
+  } catch (_) { /* fall back to the original file */ }
+  if (!blob) {
+    if (f.getSize() > 25 * 1024 * 1024) throw new Error('TOO_BIG');
+    blob = f.getBlob();
+  }
+  return { ok: true, mime: blob.getContentType(), b64: Utilities.base64Encode(blob.getBytes()) };
 }
 
 /* ---------- small helpers ---------- */

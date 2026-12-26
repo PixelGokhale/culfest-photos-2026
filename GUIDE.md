@@ -8,7 +8,7 @@ Face matching runs on the student's own phone. No face is ever uploaded anywhere
 | What | Where | Size for ~4,000 photos |
 |---|---|---|
 | Full-quality photos | Committee Google Drive | whatever your photos are (Drive has 220 GB) |
-| Small previews + the face list | This GitHub repository (`public/photos`) | about 85 MB |
+| Small previews + the face list | This GitHub repository (`public/photos`), saved by the Photo Indexer | about 85 MB |
 | The two face models | jsDelivr (free) with a copy in this repo | 16 MB, downloaded once per phone |
 
 ---
@@ -77,6 +77,8 @@ uses it so **"Download all"** can zip the **original full-quality files**. (A si
 
 **Updating the script later:** paste the new code → 💾 Save → **Deploy → Manage deployments** → ✎ →
 *Version:* **New version** → **Deploy**. The `/exec` URL stays the same, so config.js doesn't change.
+If Google asks you to **authorize** again (version 3 also reads photos for the indexer), allow it as in step 4.
+Keep your `ADMIN_PIN` line when you paste new code.
 
 **Drive folder layout (suggested)**
 
@@ -126,38 +128,32 @@ must be the same. Your portal's own Google script is not changed.
 
 ## Part 3: Add photos (after each day)
 
-You need: a **laptop with Chrome or Edge**, the photos on that laptop, and the same photos
-uploaded to Drive.
+Everything happens from Google Drive. Nothing to select on the laptop, no GitHub Desktop.
+You need a laptop or desktop with any modern browser (Chrome, Edge, Brave…), kept awake while it runs.
 
-1. **Upload the photos to Drive** into that day's folder (for example `Day 1`).
-   Keep the original file names. Don't rename them.
-2. **Get the repo on the laptop.** In GitHub Desktop: *File → Clone repository* (first time),
-   then **Fetch origin / Pull** so you have the newest index. *Always pull first.* Two people indexing
-   from out-of-date copies will overwrite each other's work.
-3. Open **`https://YOUR-SITE/indexer.html`** in Chrome or Edge.
-4. **Step 1, Choose the output folder:** click **Choose "photos" folder** and pick
-   `public/photos` inside your cloned repo. It says how many photos are already indexed.
-5. **Step 2, Add fest photos:** click **📸 Use a day's folder from the Admin portal**, type the admin
-   PIN once, and pick the day. The Day and Drive link fill in by themselves.
-   (Or choose the **Day** and paste the day's Drive folder link by hand.)
-   - *Google Drive folder link:* the Drive folder you uploaded these photos to.
-     The indexer matches each local photo to its Drive copy by file name and size.
-   - **Select photos** (or **Select a whole folder**) on your laptop.
-6. **Step 3, Index:** click **Start indexing**. The laptop finds every face.
-   This takes about 1–3 s a photo, so 1,000 photos take about 20–50 minutes. You can pause.
-   Photos that are already indexed are skipped, so running a folder twice is safe.
-   Each photo shows "· Drive" when its Drive copy was found. If a photo has no Drive match, a
-   compressed copy goes on GitHub instead, so the site still works.
-7. **Step 4, Upload to GitHub:** GitHub Desktop now shows the new files. Write a summary
-   ("Day 1 photos") → **Commit to main** → **Push origin**. The site updates in about 2 minutes.
+**Once per laptop: make a GitHub token** so the indexer can save to this repo.
+1. Signed in to GitHub, open <https://github.com/settings/personal-access-tokens/new>.
+2. Token name `Photo Indexer`, expiration **90 days** (or until after the fest).
+3. *Repository access*: **Only select repositories** → `culfest-photos-2026`.
+4. *Permissions → Repository permissions* → **Contents: Read and write**. Nothing else.
+5. **Generate token** and copy it (starts with `github_pat_`). It's like a password: don't share it.
 
-Repeat for each day. A big day can be done in batches (for example 300–500 photos at a time,
-pushing after each): already-indexed photos are skipped, so you never redo work.
+**Every day:**
+1. **Upload the day's photos** into that day's Drive folder (for example `Day 1`). Sub-folders are fine.
+2. Open **`https://YOUR-SITE/indexer.html`** (the portal's 📸 Photos tab has an *Open* button).
+3. **Step 1:** paste the token → **Connect** (only the first time; the browser remembers it).
+   It says how many photos are already on the website.
+4. **Step 2:** **📸 Use a day's folder from the Admin portal** → admin PIN → pick the day.
+   (Or choose the Day and paste the Drive folder link.)
+5. **Step 3:** **Start**. It reads each photo from Drive, finds the faces, and saves to the website
+   every 200 photos and at the end. About 1–3 s a photo: 1,000 photos take about 20–50 minutes.
+   You can **Pause** any time; what's done is saved.
+6. About 2 minutes after each save, students can find those photos.
 
-**Phone or Firefox / Safari?** Without folder access, the indexer switches to *download mode*.
-It reads the current index from the website, adds your photos, and downloads a ZIP. Unzip it into
-`public/photos` (replace files when asked), then commit and push. Only do this when nobody else
-is indexing at the same time.
+Photos already on the website are skipped, so after more photos are added to Drive, just run the day
+again. A photo that couldn't be read is listed in red and tried again on the next run.
+Only run **one indexer at a time**. If two run together, the second one stops with a message
+instead of overwriting the first.
 
 ---
 
@@ -179,6 +175,7 @@ Edit on github.com with ✎. No rebuild knowledge needed. Keep every `'` and `,`
 |---|---|
 | `NAME`, `DATES`, `COLLEGE_NAME`, … | Text shown on the site |
 | `PHOTOS_API_URL` | Part 2 (portal settings, indexer, full-quality "Download all") |
+| `GITHUB_REPO` | The repo the indexer saves to (`owner/name`). Already set. |
 | `MODELS_CDN` | Part 1, step 6 |
 | `FACE_MATCH.strict` | Strangers showing up → raise to `0.40`. Own photos missed → lower to `0.32` |
 | `FACE_MATCH.maybe` | Lower bound for the "Might be you" section |
@@ -187,11 +184,9 @@ Edit on github.com with ✎. No rebuild knowledge needed. Keep every `'` and `,`
 
 ## Removing a photo
 
-1. On your laptop, open `public/photos/index.json` in Notepad and search (Ctrl+F) for the photo's
-   original file name, for example `IMG_4021.JPG`. Next to it is `"f":"p00731.jpg"`.
-2. Delete `public/photos/thumbs/p00731.jpg`, and `public/photos/p00731.jpg` if it exists.
-   Also delete or unshare the Drive file.
-3. Commit and push. The site hides any photo whose preview is missing.
+Delete the photo from the Drive folder (or move it out of the shared folder). Its preview stays in
+search results, but tapping it or downloading no longer shows the photo. To remove the preview too,
+ask whoever maintains the site to take it out of `public/photos/index.json`.
 
 ## Troubleshooting
 
@@ -199,9 +194,12 @@ Edit on github.com with ✎. No rebuild knowledge needed. Keep every `'` and `,`
 |---|---|
 | Site is blank | A missing `'` or `,` in `config.js`. Undo your last edit (History on github.com). |
 | Actions run failed | Open it and read the red line. The usual cause is Pages Source not set to *GitHub Actions*. |
-| "Photos coming soon" after indexing | You didn't push, or the Actions run hasn't finished yet. |
-| Indexer: "folder is not shared" | In Drive: Share → General access → *Anyone with the link* → Viewer. |
-| Indexer: photos not linked to Drive | File names or sizes differ (renamed, or compressed by WhatsApp, for example). Upload the originals. |
+| "Photos coming soon" after indexing | The Actions run hasn't finished yet (about 2 minutes after each save). |
+| Indexer: "folder is private" | In Drive: Share → General access → *Anyone with the link* → Viewer. |
+| Indexer: "GitHub did not accept the token" | The token expired or was mistyped. Make a new one (Part 3) and Connect again. |
+| Indexer: "GitHub refused…" / "can't find" | The token doesn't have **Contents: Read and write** on `culfest-photos-2026`. Make a new one. |
+| Indexer: "photo list was changed by someone else" | Two indexers ran at once. Reload the page and press Start again. |
+| Indexer: a photo "could not be read" | Google was busy, or the file isn't a photo. Press Start again later; it retries only the missing ones. |
 | Camera won't open | Phone settings → browser → allow Camera. If it still fails, the scan screen offers **Use a photo instead**. |
 | First scan is slow | Normal: 16 MB of models download once. After that, scans start in seconds. |
 | ⬇ Download doesn't work | The Drive file was deleted or unshared, or Google is busy. The preview still shows. |

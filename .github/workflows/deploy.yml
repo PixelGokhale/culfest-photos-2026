@@ -27,6 +27,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The Photo Indexer saves photo previews in zip packs (one per save). Unpack them for the site.
+      - name: Unpack photo previews
+        run: |
+          mkdir -p dist/photos/thumbs
+          for z in public/photos/packs/*.zip; do
+            [ -e "$z" ] || continue
+            unzip -o -q "$z" -d dist/photos/thumbs
+          done
+          rm -rf dist/photos/packs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

@@ -24,7 +24,10 @@ window.FEST = {
      the Drive folders and opens/closes this site.
      The Photo Indexer uses it to find photos on Drive, and the website uses it to put
      the original full-quality files into "Download all". */
-  PHOTOS_API_URL: '',
+  PHOTOS_API_URL: 'https://script.google.com/macros/s/AKfycbziN84x-N3-tTHbR4I8hWw3TRLGb-OiXzny3M40kRs9b28j1ZXxZu8Qmy407ALc04iqmQ/exec',
+
+  /* ---------- Where the Photo Indexer saves the face list (this repo: owner/name) ---------- */
+  GITHUB_REPO: 'PixelGokhale/culfest-photos-2026',
 
   /* ---------- Faster model downloads (see GUIDE.md, Part 1, step 6) ----------
      Serves the two face models from the free jsDelivr network instead of GitHub,
