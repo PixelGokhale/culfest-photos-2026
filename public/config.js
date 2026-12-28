@@ -45,6 +45,14 @@ window.FEST = {
 
   COLORS: { background: '#f8f0e1', maroon: '#7a1c1f', gold: '#c9a15a' },
 
+  /* ---------- Galleries anyone can browse, no face scan needed ----------
+     Each has its own Drive folder (set in the Admin portal → 📸 Photos). Index it like a day by choosing
+     the gallery in the Photo Indexer. The name here must match the name in the portal exactly. */
+  GALLERIES: [
+    { name: 'Artistic Memories', note: 'Rangoli, mehndi, fine arts and mime: the art of Culfest.' },
+    { name: 'Precious Moments',  note: 'The award ceremony: every winner, every trophy.' }
+  ],
+
   /* ---------- Fest days (photos are sorted by day; used by the Indexer) ---------- */
   DAYS: [
     { name: 'Day 1', date: '21 Dec' },

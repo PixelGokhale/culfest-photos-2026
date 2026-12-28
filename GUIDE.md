@@ -114,12 +114,14 @@ separately (folder `2 - add to CULFEST-portal`), not in this repo.
 What the tab does:
 
 - **Links:** the photo site and Photo Indexer links, Copy, and a **QR code** you can download for posters.
-- **Live numbers:** photos, faces found, days, how many are full quality on Drive, last update.
+- **Live numbers:** photos, faces found, days & galleries, how many are full quality on Drive, last update.
 - **Photo site switch:** **Open** or **Closed**, plus an optional message shown on the site
   (for example "Day 2 photos are being added tonight"). Changes show on the site within a minute.
-- **Drive folder for each day:** one row each for Day 1, Day 2 and Day 3. Paste each day's Drive
-  folder link → **Save & check folders**. The Status column says ✔ (folder name),
-  *Not shared* or *Not a Drive folder link*. **Indexed** shows how many of that day's photos are live.
+- **Drive folder for each day and sub-gallery:** one row each for Day 1, Day 2 and Day 3. Under
+  **Artistic Memories** and **Precious Moments**, one row per **sub-gallery** (Fine Arts, Rangoli, Mime, Awards…):
+  type its name and paste its own Drive folder link. **+ Add sub-gallery** adds a row, ✕ removes one.
+  Then **Save & check folders**. The Status column says ✔ (folder name), *Not shared* or *Not a Drive folder
+  link*. **Indexed** shows how many of those photos are live.
 
 The portal's PIN is checked by the photos script (`ADMIN_PIN` in Part 2, step 3), so the two PINs
 must be the same. Your portal's own Google script is not changed.
@@ -138,12 +140,22 @@ You need a laptop or desktop with any modern browser (Chrome, Edge, Brave…), k
 4. *Permissions → Repository permissions* → **Contents: Read and write**. Nothing else.
 5. **Generate token** and copy it (starts with `github_pat_`). It's like a password: don't share it.
 
+**Galleries (Artistic Memories, Precious Moments).** Photos without faces (rangoli, mehndi, fine arts, mime)
+and the award ceremony are shown in galleries that everyone can browse without a face scan. The main page
+shows one card per gallery; tapping it opens the gallery with one button per sub-gallery (Fine Arts, Mime…).
+Each sub-gallery has its own Drive folder (saved in the portal). Index each one like a day: in step 4 pick it
+from the portal list (for example *Artistic Memories · Mime*), or choose the gallery, type the sub-gallery
+name and paste its folder link. Faces in gallery photos are still found by the face scan. If the same photo
+is in a day folder *and* a gallery folder, students see it once in their results.
+To rename a gallery or add one, change `GALLERIES` in the photo site's `config.js` **and** `PHOTO_GALLERIES`
+in the portal's `config.js` (both lists must have the same names).
+
 **Every day:**
 1. **Upload the day's photos** into that day's Drive folder (for example `Day 1`). Sub-folders are fine.
 2. Open **`https://YOUR-SITE/indexer.html`** (the portal's 📸 Photos tab has an *Open* button).
 3. **Step 1:** paste the token → **Connect** (only the first time; the browser remembers it).
    It says how many photos are already on the website.
-4. **Step 2:** **📸 Use a day's folder from the Admin portal** → admin PIN → pick the day.
+4. **Step 2:** **📸 Use a folder from the Admin portal** → admin PIN → pick the day (or *gallery · sub-gallery*).
    (Or choose the Day and paste the Drive folder link.)
 5. **Step 3:** **Start**. It reads each photo from Drive, finds the faces, and saves to the website
    every 200 photos and at the end. About 1–3 s a photo: 1,000 photos take about 20–50 minutes.
@@ -180,6 +192,7 @@ Edit on github.com with ✎. No rebuild knowledge needed. Keep every `'` and `,`
 | `FACE_MATCH.strict` | Strangers showing up → raise to `0.40`. Own photos missed → lower to `0.32` |
 | `FACE_MATCH.maybe` | Lower bound for the "Might be you" section |
 | `DAYS` | Choices in the indexer's Day box |
+| `GALLERIES` | The browse-only sections (name + one-line description). Names must match the portal. |
 | `COLORS` | Background, maroon and gold |
 
 ## Removing a photo

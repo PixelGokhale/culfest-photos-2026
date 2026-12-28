@@ -71,17 +71,20 @@
   </div>
 
   <div class="card">
-    <h2><span class="num">2</span> Choose the day</h2>
+    <h2><span class="num">2</span> Choose the day or gallery</h2>
     <div class="row" style="margin-bottom:12px">
-      <button type="button" class="ghost" id="pfLoad">📸 Use a day's folder from the Admin portal</button>
+      <button type="button" class="ghost" id="pfLoad">📸 Use a folder from the Admin portal</button>
       <select id="pfSel" hidden style="flex:1;min-width:200px"></select>
       <span id="pfInfo" class="hint"></span>
     </div>
     <div class="row" style="margin-bottom:10px;align-items:flex-end">
-      <div style="flex:1;min-width:140px;max-width:220px"><label class="f" for="day">Day</label><select id="day"></select></div>
-      <div style="flex:3;min-width:240px"><label class="f" for="driveUrl">Google Drive folder of that day</label><input type="text" id="driveUrl" placeholder="https://drive.google.com/drive/folders/…"></div>
+      <div style="flex:1;min-width:140px;max-width:220px"><label class="f" for="day">Day or gallery</label><select id="day"></select></div>
+      <div id="subBox" hidden style="flex:1;min-width:150px;max-width:220px"><label class="f" for="sub">Sub-gallery</label><input type="text" id="sub" list="subList" placeholder="e.g. Mime" maxlength="40"><datalist id="subList"></datalist></div>
+      <div style="flex:3;min-width:240px"><label class="f" for="driveUrl">Its Google Drive folder</label><input type="text" id="driveUrl" placeholder="https://drive.google.com/drive/folders/…"></div>
     </div>
-    <p class="hint" style="margin:0">Upload all of the day's photos to that Drive folder first (sub-folders are fine) and share it as <b>Anyone with the link → Viewer</b>.
+    <p class="hint" style="margin:0">Upload the photos to that Drive folder first (sub-folders are fine) and share it as <b>Anyone with the link → Viewer</b>.
+      <b>Galleries</b> (Artistic Memories, Precious Moments…) are shown to everyone on the website; faces in them are still found by the face scan.
+      Each <b>sub-gallery</b> (Fine Arts, Rangoli, Mime, Awards…) has its own Drive folder: choose the gallery, type the sub-gallery name, paste that folder's link.
       Photos already on the website are skipped, so after adding more photos to Drive, just run it again.</p>
   </div>
 
@@ -110,7 +113,8 @@ const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; }
 // WORK_SIDE: photos are scanned at up to 3000 px, so faces in big group shots stay large enough.
 // MIN_FACE: faces narrower than this (in scan pixels) are ignored. Was 30 at 2000 px, which dropped
 // people at the back of group photos. SCAN_V marks photos scanned with these settings; older ones are re-scanned.
-const THUMB = 420, WORK_SIDE = 3000, MIN_FACE = 20, SCAN_V = 2;
+// v3: borderline faces get a zoomed second look (face-engine.js), so turned and half-hidden faces are found too.
+const THUMB = 420, WORK_SIDE = 3000, MIN_FACE = 20, SCAN_V = 3;
 const PUBLISH_EVERY = Number(F.INDEX_PUBLISH_EVERY) || 200;   // photos per save to GitHub
 const PREFETCH = 3;                                            // photos downloading at the same time
 // owner/repo: from config.js, or worked out from the address (https://OWNER.github.io/REPO/indexer.html)
@@ -124,15 +128,26 @@ const photosApi = () => String(F.PHOTOS_API_URL || '').trim();
 let token = '', head = '', index = null, faceBytes = [], published = 0, pendingThumbs = [], running = false, connected = false;
 const RESCAN = new Map();   // photo number → new faces for photos already on the website (applied when saving)
 let rescansUnsaved = 0;     // re-scans already merged into the face list but not saved yet
-const waiting = () => pendingThumbs.length + RESCAN.size + rescansUnsaved;
+let metaUnsaved = 0;        // photos moved to another folder / sub-gallery, not saved yet
+const waiting = () => pendingThumbs.length + RESCAN.size + rescansUnsaved + metaUnsaved;
 
 $('repoName').textContent = REPO || '(GITHUB_REPO is empty in config.js)';
 $('repoName2').textContent = REPO || 'your photo repo';
 
 /* ---------- days ---------- */
-$('day').innerHTML = (F.DAYS || [{ name: 'Day 1' }, { name: 'Day 2' }, { name: 'Day 3' }]).map(d =>
-  `<option value="${esc(d.name)}">${esc(d.name)}${d.date ? ' (' + esc(d.date) + ')' : ''}</option>`).join('');
-$('driveUrl').oninput = ready; $('day').onchange = ready;
+$('day').innerHTML = '<optgroup label="Days">' + (F.DAYS || [{ name: 'Day 1' }, { name: 'Day 2' }, { name: 'Day 3' }]).map(d =>
+  `<option value="${esc(d.name)}">${esc(d.name)}${d.date ? ' (' + esc(d.date) + ')' : ''}</option>`).join('') + '</optgroup>' +
+  ((F.GALLERIES || []).length ? '<optgroup label="Galleries (no face scan needed to see them)">' +
+    F.GALLERIES.map(g => `<option value="${esc(g.name)}">${esc(g.name)}</option>`).join('') + '</optgroup>' : '');
+// galleries have sub-galleries (Fine Arts, Mime, Awards…), each with its own Drive folder
+const isGal = name => (F.GALLERIES || []).some(g => g.name === name);
+function showSub() {
+  const gal = isGal($('day').value);
+  $('subBox').hidden = !gal;
+  if (!gal) $('sub').value = '';
+  else if (index) $('subList').innerHTML = [...new Set(index.photos.filter(p => p.a === $('day').value && p.g).map(p => p.g))].map(s => `<option value="${esc(s)}">`).join('');
+}
+$('driveUrl').oninput = ready; $('sub').oninput = ready; $('day').onchange = () => { showSub(); ready(); };
 
 /* ---------- GitHub ---------- */
 async function gh(path, opts = {}) {
@@ -178,11 +193,11 @@ async function connect() {
     if (repo.permissions && repo.permissions.push === false) throw new Error('This token can only read ' + REPO + '. Give it "Contents: Read and write".');
     head = await headSha();
     const r = await readIndex(head);
-    index = r.index; faceBytes = [r.bytes]; published = index.photos.length; pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0;
+    index = r.index; faceBytes = [r.bytes]; published = index.photos.length; pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0; metaUnsaved = 0;
     try { localStorage.setItem(TOKEN_KEY, token); } catch (_) {}
     connected = true;
     $('ghInfo').innerHTML = `<span class="ok">✔ Connected to ${esc(REPO)}</span>: ${index.photos.length.toLocaleString('en-IN')} photo(s) already on the website.`;
-    refreshStats();
+    refreshStats(); showSub();
   } catch (e) { $('ghInfo').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
   finally { $('connect').disabled = false; ready(); }
 }
@@ -202,8 +217,8 @@ $('pfLoad').onclick = async () => {
     if (!j.ok) throw new Error(j.error || 'Something went wrong');
     try { sessionStorage.setItem('photosPin', pin); } catch (_) {}
     PORTAL_FOLDERS = (j.folders || []).filter(f => f.url);
-    $('pfSel').innerHTML = '<option value="">Choose a day…</option>' + PORTAL_FOLDERS.map((f, i) =>
-      `<option value="${i}">${esc(f.day || f.name || 'Folder')}${f.error ? ' (⚠ fix in portal)' : ''}</option>`).join('');
+    $('pfSel').innerHTML = '<option value="">Choose a day or gallery…</option>' + PORTAL_FOLDERS.map((f, i) =>
+      `<option value="${i}">${esc([f.day, f.event].filter(Boolean).join(' · ') || f.name || 'Folder')}${f.error ? ' (⚠ fix in portal)' : ''}</option>`).join('');
     $('pfSel').hidden = false;
     $('pfInfo').innerHTML = PORTAL_FOLDERS.length ? '' : 'No Drive folders saved yet. Add them in the Admin portal → 📸 Photos.';
   } catch (e) {
@@ -216,13 +231,16 @@ $('pfSel').onchange = () => {
   if (!f) return;
   if (f.day && ![...$('day').options].some(o => o.value === f.day)) $('day').insertAdjacentHTML('beforeend', `<option>${esc(f.day)}</option>`);
   if (f.day) $('day').value = f.day;
+  showSub(); $('sub').value = f.event || '';
   $('driveUrl').value = f.url; ready();
 };
 
 function ready(say) {
-  $('start').disabled = running || !connected || !$('driveUrl').value.trim();
+  const needSub = isGal($('day').value) && !$('sub').value.trim();
+  $('start').disabled = running || !connected || !$('driveUrl').value.trim() || needSub;
   if (say === false || running || !connected) return;
-  $('status').textContent = $('driveUrl').value.trim() ? 'Ready. Press Start.' : 'Choose a day and its Drive folder.';
+  $('status').textContent = !$('driveUrl').value.trim() ? 'Choose a day or gallery and its Drive folder.'
+    : needSub ? 'Type the sub-gallery name (for example Mime).' : 'Ready. Press Start.';
 }
 
 /* ---------- Drive ---------- */
@@ -282,13 +300,27 @@ $('start').onclick = async () => {
     const folder = await listDrive($('driveUrl').value.trim());
     // photos already on the website: skip, unless they were scanned by an older version (then scan again)
     const have = new Map(); index.photos.forEach((p, i) => { if (p.d) have.set(p.d, i); });
-    const todo = folder.files.filter(f => !have.has(f.id) || ((index.photos[have.get(f.id)].v || 1) < SCAN_V && !RESCAN.has(have.get(f.id))))
+    // galleries: every photo of this folder belongs to the chosen sub-gallery (Mime, Rangoli, Awards…)
+    const chosenSub = isGal(day) ? $('sub').value.trim() : '';
+    const subOf = () => chosenSub;
+    const label = day + (chosenSub ? ' · ' + chosenSub : '');
+    // photos already on the website that were moved to this folder (or the folder got a new sub-gallery name): just relabel them
+    for (const f of folder.files) {
+      if (!have.has(f.id)) continue;
+      const p = index.photos[have.get(f.id)], g = subOf(f);
+      if (p.a !== day || (p.g || '') !== g) {
+        p.a = day; if (g) p.g = g; else delete p.g;
+        metaUnsaved++;
+      }
+    }
+    if (metaUnsaved) log(`${metaUnsaved} photo(s) on the website moved to another folder or sub-folder: updated.`);
+    const todo =folder.files.filter(f => !have.has(f.id) || ((index.photos[have.get(f.id)].v || 1) < SCAN_V && !RESCAN.has(have.get(f.id))))
       .sort((a, b) => (a.p + a.n).localeCompare(b.p + b.n, undefined, { numeric: true }));
     const again = todo.filter(f => have.has(f.id)).length;
     log(`Drive folder “${folder.folder}”: ${folder.files.length} photo(s). ${todo.length - again} new` +
       (again ? `, ${again} scanned by an older version (scanning again to find missed faces)` : '') + `, ${folder.files.length - todo.length} already done.`);
     if (!todo.length) {
-      await publish(day);   // photos scanned earlier whose saving failed
+      await publish(label);   // photos scanned earlier whose saving failed
       $('status').innerHTML = `<span class="ok">Nothing new.</span> All ${folder.files.length} photo(s) of this folder are on the website.`; return;
     }
     if (day && !(day in index.albums)) index.albums[day] = '';
@@ -308,13 +340,13 @@ $('start').onclick = async () => {
       try {
         const old = have.has(f.id) ? have.get(f.id) : null;
         const before = old == null ? 0 : index.photos[old].n;
-        const r = await processPhoto(got.b, f, day, old);
+        const r = await processPhoto(got.b, f, day, old, subOf(f));
         added++;
         log(`✔ ${r.name}  ←  ${f.p}${f.n}  (${r.faces} face${r.faces === 1 ? '' : 's'}` + (old == null ? ')' : `, was ${before})`));
       } catch (e) { failed++; log(`✖ ${f.p}${f.n}: ${e.message} (will be tried again next run)`); }
-      if (waiting() >= PUBLISH_EVERY) await publish(day);
+      if (waiting() >= PUBLISH_EVERY) await publish(label);
     }
-    await publish(day);
+    await publish(label);
     $('status').innerHTML = (running ? '<span class="ok">Done!</span> ' : 'Paused. Press Start to continue. ') +
       `${added} photo(s) scanned` + (failed ? `, <span class="bad">${failed} could not be read</span> (see the list below; run again to retry)` : '') +
       '. The website shows them in about 2 minutes.';
@@ -325,7 +357,7 @@ $('start').onclick = async () => {
   }
 };
 
-async function processPhoto(blob, f, day, old) {
+async function processPhoto(blob, f, day, old, sub) {
   const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
   const s = Math.min(1, WORK_SIDE / Math.max(bmp.width, bmp.height));
   const work = document.createElement('canvas'); work.width = Math.round(bmp.width * s); work.height = Math.round(bmp.height * s);
@@ -340,13 +372,16 @@ async function processPhoto(blob, f, day, old) {
     const x = found[k];
     bytes.set(FaceEngine.quantize(await FaceEngine.embed(work, x.kps)), k * 512);
     const [x1, y1, x2, y2] = x.box;
-    faces.push([pi, ...[x1 / work.width, y1 / work.height, (x2 - x1) / work.width, (y2 - y1) / work.height].map(v => +Math.max(0, v).toFixed(4))]);
+    // [photo, x, y, w, h (0..1), detection score]
+    faces.push([pi, ...[x1 / work.width, y1 / work.height, (x2 - x1) / work.width, (y2 - y1) / work.height].map(v => +Math.max(0, v).toFixed(4)), +x.score.toFixed(2)]);
   }
   const thumb = await resized(work, THUMB, 0.72);
   // only now change the index, so a failed photo leaves nothing half-added
   if (old == null) {
     index.faces.push(...faces); faceBytes.push(bytes);
-    index.photos.push({ f: name, o: f.n, s: f.s, w: work.width, h: work.height, a: day, n: found.length, kb: Math.round(thumb.size / 1024), d: f.id, v: SCAN_V });
+    const photo = { f: name, o: f.n, s: f.s, w: work.width, h: work.height, a: day, n: found.length, kb: Math.round(thumb.size / 1024), d: f.id, v: SCAN_V };
+    if (sub) photo.g = sub;   // sub-gallery
+    index.photos.push(photo);
     pendingThumbs.push({ name, blob: thumb });
   } else {
     // already on the website: keep its preview, replace its faces when saving
@@ -388,8 +423,9 @@ function applyRescans() {
 async function publish(day) {
   if (!waiting()) return;
   applyRescans();
-  const n = pendingThumbs.length, re = rescansUnsaved;
-  $('status').textContent = `Saving ${n + re} photo(s) to the website…`;
+  const n = pendingThumbs.length, re = rescansUnsaved, mv = metaUnsaved;
+  const what = [n && `+${n} photo(s)`, re && `${re} re-scanned`, mv && `${mv} moved`].filter(Boolean).join(', ');
+  $('status').textContent = `Saving to the website (${what})…`;
   let lastErr = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
@@ -415,11 +451,11 @@ async function publish(day) {
       const tree = await (await gh(`/repos/${REPO}/git/trees`, { method: 'POST', body: JSON.stringify({ base_tree: base.tree.sha,
         tree: files.map(([path], i) => ({ path, mode: '100644', type: 'blob', sha: shas[i] })) }) })).json();
       const commit = await (await gh(`/repos/${REPO}/git/commits`, { method: 'POST', body: JSON.stringify({
-        message: `Photos: ${day || 'no day'}` + (n ? ` +${n}` : '') + (re ? ` (${re} re-scanned)` : '') + ` (total ${index.photos.length})`, tree: tree.sha, parents: [head] }) })).json();
+        message: `Photos: ${day || 'no day'} ${what} (total ${index.photos.length})`, tree: tree.sha, parents: [head] }) })).json();
       await gh(`/repos/${REPO}/git/refs/heads/${BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
-      head = commit.sha; published = index.photos.length; pendingThumbs = []; rescansUnsaved = 0;
+      head = commit.sha; published = index.photos.length; pendingThumbs = []; rescansUnsaved = 0; metaUnsaved = 0;
       refreshStats();
-      log(`— saved to the website: ` + (n ? `+${n} photo(s)` : '') + (n && re ? ', ' : '') + (re ? `${re} re-scanned` : '') + `, ${index.photos.length} in total`);
+      log(`— saved to the website: ${what}, ${index.photos.length} in total`);
       return;
     } catch (e) {
       if (e.fatal || /token|refused|can't find/i.test(e.message)) throw e;

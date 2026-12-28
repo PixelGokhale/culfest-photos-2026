@@ -96,7 +96,13 @@ export function match(selfies, { index, q8 }) {
     const pi = index.faces[i][0];
     if (!best.has(pi) || best.get(pi) < s) best.set(pi, s);
   }
-  const ranked = [...best.entries()].sort((a, b) => b[1] - a[1]);
+  // the same photo copied into two Drive folders (a day and a gallery) is shown once
+  const seen = new Set();
+  const ranked = [...best.entries()].sort((a, b) => b[1] - a[1]).filter(([pi]) => {
+    const p = index.photos[pi], key = (p.o || p.f) + '|' + (p.s || '');
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  });
   return {
     yes: ranked.filter(([, s]) => s >= STRICT).map(([pi]) => pi),
     maybe: ranked.filter(([, s]) => s >= MAYBE && s < STRICT).map(([pi]) => pi).slice(0, 60)
@@ -119,7 +125,8 @@ async function fetchOriginal(p) {
     if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) return { blob: await r.blob(), full: true };
   } catch (_) { /* not allowed or offline: try the Apps Script */ }
   const api = photosApi();
-  if (api) {
+  // Google's script sometimes answers "busy" when many students download at once: try up to 3 times
+  for (let t = 0; api && t < 3; t++) {
     try {
       const j = await (await fetch(api + (api.includes('?') ? '&' : '?') + 'file=' + encodeURIComponent(p.d))).json();
       if (j.ok && j.b64) {
@@ -127,7 +134,9 @@ async function fetchOriginal(p) {
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         return { blob: new Blob([bytes], { type: j.mime || 'image/jpeg' }), full: true };
       }
-    } catch (_) { /* fall through */ }
+      if (j.error && /NOT_SHARED|NOT_IMAGE|TOO_BIG|not found/i.test(j.error)) break;   // retrying won't help
+    } catch (_) { /* network hiccup: try again */ }
+    await new Promise(r => setTimeout(r, 1200 * (t + 1)));
   }
   // last resort: the large preview, so the zip never comes out empty
   for (const u of viewUrls(p)) {
@@ -187,6 +196,22 @@ export async function downloadZip(list, index, onStep) {
   if (!got) throw new Error('could not fetch the photos. Open each photo and use ⬇ instead');
   await flush(true);
   return { got, reduced, parts };
+}
+
+/** The browse-only galleries from config.js (GALLERIES) that have photos: [{ name, note, subs: [{ name, list }], count, cover }]. */
+export function galleries(index) {
+  const defs = Array.isArray(F.GALLERIES) ? F.GALLERIES : [];
+  return defs.map(g => {
+    const list = index.photos.reduce((out, p, i) => { if (p.a === g.name) out.push(i); return out; }, []);
+    // sub-galleries (Fine Arts, Mime, Awards…) = p.g, set by the indexer from the folder's sub-gallery name.
+    // A gallery without any sub-gallery shows all its photos as one.
+    const by = new Map();
+    for (const i of list) { const s = index.photos[i].g || ''; if (!by.has(s)) by.set(s, []); by.get(s).push(i); }
+    const named = [...by.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const subs = named.length ? named.map(s => ({ name: s, list: by.get(s) })) : [{ name: '', list }];
+    const shown = subs.reduce((n, s) => n + s.list.length, 0);
+    return { name: String(g.name || ''), note: String(g.note || ''), subs, count: shown, cover: subs[0].list[0] };
+  }).filter(g => g.name && g.count);
 }
 
 /** Groups photo indexes by gallery name, in index order. */

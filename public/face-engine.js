@@ -136,16 +136,34 @@ const FaceEngine = (() => {
     return keep;
   }
 
-  /** Thorough detection for event photos: whole image + overlapping tiles (finds small faces in group shots) */
+  /** Thorough detection for event photos: whole image + overlapping tiles (finds small faces in group shots).
+   *  Borderline candidates (score 0.35 to th) get a "second look": detection again on a zoomed square around
+   *  them. Real faces (turned, half-hidden, in the back rows) score clearly higher close up; shadows, hands
+   *  and banner text don't. Checked on the fest's own photos: real faces rose to 0.55-0.74, everything else
+   *  stayed at 0.42 or below. */
+  const LOW = 0.35, SECOND = 0.5;
   async function detectThorough(src, th = 0.55) {
     const [W, H] = sourceSize(src);
-    let all = await detect(src, { size: 640, th });
+    const low = Math.min(LOW, th);
+    let all = await detect(src, { size: 640, th: low });
     if (Math.max(W, H) > 900) {
       const tw = Math.round(W * 0.6), thh = Math.round(H * 0.6);
       for (const [x, y] of [[0, 0], [W - tw, 0], [0, H - thh], [W - tw, H - thh], [(W - tw) >> 1, (H - thh) >> 1]])
-        all = all.concat(await detect(src, { size: 640, th, region: [x, y, tw, thh] }));
+        all = all.concat(await detect(src, { size: 640, th: low, region: [x, y, tw, thh] }));
     }
-    return nms(all, 0.4);
+    all = nms(all, 0.4);
+    const sure = all.filter(f => f.score >= th);
+    for (const f of all) {
+      if (f.score >= th) continue;
+      const w = f.box[2] - f.box[0], h = f.box[3] - f.box[1], cx = (f.box[0] + f.box[2]) / 2, cy = (f.box[1] + f.box[3]) / 2;
+      const R = Math.min(Math.max(Math.max(w, h) * 3, 192), W, H);
+      const rx = Math.max(0, Math.min(W - R, cx - R / 2)), ry = Math.max(0, Math.min(H - R, cy - R / 2));
+      const hit = (await detect(src, { size: 640, th: 0.3, region: [rx, ry, R, R] }))
+        .filter(d => { const dx = (d.box[0] + d.box[2]) / 2, dy = (d.box[1] + d.box[3]) / 2; return dx > f.box[0] && dx < f.box[2] && dy > f.box[1] && dy < f.box[3]; })
+        .sort((a, b) => b.score - a.score)[0];
+      if (hit && hit.score >= SECOND) sure.push(Object.assign(hit, { second: true }));
+    }
+    return nms(sure, 0.4);   // a face found twice (first and second look) is kept once
   }
 
   /* ---------------- alignment + embedding ---------------- */

@@ -63,7 +63,7 @@ export default function Lightbox({ list, start, index, onClose }) {
   return (
     <div className="lb" ref={root} role="dialog" aria-modal="true" aria-label="Photo viewer" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <div className="lb-top">
-        <span>{i + 1} / {list.length}{p.a ? ' · ' + p.a : ''}</span>
+        <span>{i + 1} / {list.length}{p.a ? ' · ' + p.a : ''}{p.g ? ' · ' + p.g : ''}</span>
         <button type="button" className="lb-btn" onClick={onClose} autoFocus>✕ Close</button>
       </div>
       <div className="lb-img" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>

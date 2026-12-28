@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Backdrop from './components/Backdrop.jsx';
 import Hero from './components/Hero.jsx';
 import Marquee from './components/Marquee.jsx';
-import { HowItWorks, Privacy, Faq, CtaBand, Footer } from './components/Sections.jsx';
+import { HowItWorks, Galleries, GalleryPage, Privacy, Faq, CtaBand, Footer } from './components/Sections.jsx';
 import ScanOverlay from './components/ScanOverlay.jsx';
 import Results from './components/Results.jsx';
 import Lightbox from './components/Lightbox.jsx';
-import { F, loadMeta, loadSiteSettings, match } from './lib/photos.js';
+import { F, galleries, loadMeta, loadSiteSettings, match } from './lib/photos.js';
 
 export default function App() {
   const [meta, setMeta] = useState(null);
@@ -18,9 +18,27 @@ export default function App() {
 
   const [site, setSite] = useState({ open: true, notice: '' });   // from the Admin portal's 📸 Photos tab
 
+  // An open gallery lives in the address (#gallery/Artistic%20Memories), so the phone's Back button and shared links work.
+  const galFromHash = () => { const m = /^#gallery\/(.+)$/.exec(window.location.hash); try { return m ? decodeURIComponent(m[1]) : null; } catch (_) { return null; } };
+  const [gal, setGal] = useState(galFromHash);
+  const lastGal = useRef(null);
+
   useEffect(() => {
     loadMeta().then(setMeta, e => setMetaErr(e.message));
     loadSiteSettings().then(setSite);
+    const onHash = () => setGal(galFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  // coming back from a gallery: return to the gallery cards
+  useEffect(() => {
+    if (!gal && lastGal.current) requestAnimationFrame(() => document.getElementById('galleries')?.scrollIntoView());
+    lastGal.current = gal;
+  }, [gal]);
+  const openGal = useCallback(name => { window.location.hash = 'gallery/' + encodeURIComponent(name); }, []);
+  const closeGal = useCallback(() => {
+    window.history.pushState(null, '', window.location.pathname + window.location.search);
+    setGal(null);
   }, []);
 
   const startScan = useCallback(() => setScan({ mode: 'camera', n: Date.now() }), []);
@@ -37,7 +55,8 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  const home = () => { setRes(null); window.scrollTo({ top: 0 }); };
+  const home = () => { setRes(null); if (gal) closeGal(); window.scrollTo({ top: 0 }); };
+  const showGal = !res && gal && site.open;
 
   return (
     <>
@@ -48,7 +67,8 @@ export default function App() {
             {F.LOGO ? <img src={F.LOGO} alt="" /> : null}<span>{F.NAME || 'Culfest'} Photos</span>
           </a>
           <nav className="nav-links" aria-label="Main">
-            {!res && <a className="nav-link hide-sm" href="#how">How it works</a>}
+            {!res && !showGal && site.open && meta && galleries(meta).length ? <a className="nav-link" href="#galleries">Galleries</a> : null}
+            {!res && !showGal && <a className="nav-link hide-sm" href="#how">How it works</a>}
           </nav>
         </div>
       </header>
@@ -56,11 +76,14 @@ export default function App() {
       <main>
         {res ? (
           <Results res={res} index={res.index} onOpen={openLb} onAgain={home} />
+        ) : showGal ? (
+          <GalleryPage name={gal} meta={meta} onOpen={openLb} onBack={closeGal} />
         ) : (
           <>
             <Hero metaErr={metaErr} site={site} paused={!!scan || !!lb} onScan={startScan} />
             <Marquee meta={meta} />
             <HowItWorks />
+            {site.open ? <Galleries meta={meta} onPick={openGal} /> : null}
             <Privacy />
             <Faq />
             {site.open ? <CtaBand onScan={startScan} /> : null}

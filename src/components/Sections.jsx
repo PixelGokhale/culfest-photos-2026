@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin';
@@ -8,7 +8,8 @@ import AnimatedContent from '../reactbits/AnimatedContent.jsx';
 import SplitText from '../reactbits/SplitText.jsx';
 import Magnet from '../reactbits/Magnet.jsx';
 import Mandala from './Mandala.jsx';
-import { F } from '../lib/photos.js';
+import PhotoGrid from './PhotoGrid.jsx';
+import { F, galleries, thumbUrl } from '../lib/photos.js';
 
 gsap.registerPlugin(ScrollTrigger, DrawSVGPlugin, useGSAP);
 
@@ -29,7 +30,7 @@ const ICONS = [
 const STEPS = [
   { title: 'Scan your face', text: 'Look straight, then turn a little left and right. It takes about 10 seconds.' },
   { title: 'We match on your phone', text: 'Your phone compares your face with every face in the fest photos. Nothing about your face is uploaded or saved.' },
-  { title: 'Download in full quality', text: 'See every photo you\'re in, grouped by day and event, and download the original files from the fest Drive.' }
+  { title: 'Download in full quality', text: 'See every photo you\'re in, grouped by day, and download the original files from the fest Drive.' }
 ];
 
 export function HowItWorks() {
@@ -100,6 +101,86 @@ export function Privacy() {
             </div>
           </div>
         </AnimatedContent>
+      </div>
+    </section>
+  );
+}
+
+/* Galleries anyone can browse without a face scan (Artistic Memories, Precious Moments…).
+   The main page shows one card per gallery; tapping it opens the gallery on its own page,
+   with one button per sub-gallery (Fine Arts, Mime, Awards…). */
+export function Galleries({ meta, onPick }) {
+  const gs = meta ? galleries(meta) : [];
+  if (!gs.length) return null;
+  return (
+    <section className="section" id="galleries" style={{ paddingTop: 0 }}>
+      <div className="container">
+        <div className="center">
+          <AnimatedContent distance={20}><span className="eyebrow">Galleries</span></AnimatedContent>
+          <Title>Moments for everyone</Title>
+          <AnimatedContent distance={20} delay={0.2}><p className="lead" style={{ marginInline: 'auto' }}>Open to all, no face scan needed. Pick a gallery to see its photos.</p></AnimatedContent>
+        </div>
+        <AnimatedContent distance={50} stagger={0.12} className="gcards">
+          {gs.map(g => (
+            <button key={g.name} type="button" className="gcard" onClick={() => onPick(g.name)} aria-label={`Open ${g.name}, ${g.count} photos`}>
+              <img src={thumbUrl(meta.photos[g.cover])} alt="" loading="lazy" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} />
+              <span className="gcard-in">
+                <b>{g.name}</b>
+                {g.subs[0].name ? <small>{g.subs.map(s => s.name).join(' · ')}</small> : (g.note ? <small>{g.note}</small> : null)}
+                <em>{g.count} photo{g.count === 1 ? '' : 's'} →</em>
+              </span>
+            </button>
+          ))}
+        </AnimatedContent>
+      </div>
+    </section>
+  );
+}
+
+const STEP = 36;   // photos added each time the end of the grid comes into view
+export function GalleryPage({ name, meta, onOpen, onBack }) {
+  const g = meta ? galleries(meta).find(x => x.name === name) : null;
+  const [sub, setSub] = useState(0);
+  const [shown, setShown] = useState(STEP);
+  const end = useRef(null);
+  const list = g ? (g.subs[sub] || g.subs[0]).list : [];
+  // load more photos as you scroll (no button)
+  useEffect(() => {
+    if (!end.current || shown >= list.length) return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) setShown(s => s + STEP); }, { rootMargin: '600px 0px' });
+    io.observe(end.current);
+    return () => io.disconnect();
+  }, [shown, list.length, sub]);
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [name]);
+  if (!g) return (
+    <section className="results"><div className="container">
+      <p className="notice info">This gallery has no photos yet.</p>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← Back</button>
+    </div></section>
+  );
+  const pick = i => { setSub(i); setShown(STEP); };
+  return (
+    <section className="results gpage">
+      <div className="container">
+        <div className="res-head">
+          <div>
+            <span className="eyebrow">Gallery</span>
+            <SplitText tag="h2" className="h2" text={g.name} splitType="words" delay={60} duration={0.9} trigger="load" textAlign="left" />
+            {g.note ? <p className="gallery-note">{g.note}</p> : null}
+          </div>
+          <div className="res-acts"><button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← Back</button></div>
+        </div>
+        {g.subs.length > 1 || g.subs[0].name ? (
+          <div className="subs" role="tablist" aria-label={g.name}>
+            {g.subs.map((s, i) => (
+              <button key={s.name} type="button" role="tab" aria-selected={i === sub} className={'sub' + (i === sub ? ' on' : '')} onClick={() => pick(i)}>
+                {s.name} <small>{s.list.length}</small>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <PhotoGrid key={sub} list={list.slice(0, shown)} index={meta} onOpen={(_, i) => onOpen(list, i)} />
+        <div ref={end} aria-hidden="true" style={{ height: 1 }} />
       </div>
     </section>
   );
