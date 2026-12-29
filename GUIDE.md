@@ -146,7 +146,9 @@ shows each gallery with one card per sub-gallery (Fine Arts, Mime…); tapping a
 Each sub-gallery has its own Drive folder (saved in the portal). Index each one like a day: in step 4 pick it
 from the portal list (for example *Artistic Memories · Mime*), or choose the gallery, type the sub-gallery
 name and paste its folder link. **Gallery photos are not part of the face scan**: a scan only searches the
-day folders (Part 1, Part 2…), and students open the galleries to see the art and award photos.
+day folders (Part 1, Part 2…), and students open the galleries to see the art and award photos. The indexer
+doesn't scan faces in gallery folders either (it only makes the previews), so galleries index much faster.
+Gallery photos indexed before this still carry faces: running their folder again removes them (no download).
 Visitors never see the day names; their results are one set of photos.
 To rename a gallery or add one, change `GALLERIES` in the photo site's `config.js` **and** `PHOTO_GALLERIES`
 in the portal's `config.js` (both lists must have the same names).

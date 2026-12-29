@@ -93,7 +93,7 @@
       <div style="flex:3;min-width:240px"><label class="f" for="driveUrl">Its Google Drive folder</label><input type="text" id="driveUrl" placeholder="https://drive.google.com/drive/folders/…"></div>
     </div>
     <p class="hint" style="margin:0">Upload the photos to that Drive folder first (sub-folders are fine) and share it as <b>Anyone with the link → Viewer</b>.
-      <b>Galleries</b> (Artistic Memories, Precious Moments…) are shown to everyone on the website and are <b>not</b> part of the face scan (it only searches the days).
+      <b>Galleries</b> (Artistic Memories, Precious Moments…) are shown to everyone on the website and are <b>not</b> part of the face scan (it only searches the days), so their faces aren't scanned: indexing a gallery only makes the previews and is much faster.
       Each <b>sub-gallery</b> (Fine Arts, Rangoli, Mime, Awards…) has its own Drive folder: choose the gallery, type the sub-gallery name, paste that folder's link.
       Photos already on the website are skipped, so after adding more photos to Drive, just run it again.</p>
   </div>
@@ -323,9 +323,11 @@ $('start').onclick = async () => {
   if (running || resetting || removing) return;
   running = true; ready(); $('stop').disabled = false;
   const day = $('day').value;
+  // Galleries are browse-only and never part of the face search: no face scan for them (only the preview).
+  const noFaces = isGal(day);
   let failed = 0, added = 0;
   try {
-    if (!FaceEngine.ready()) {
+    if (!noFaces && !FaceEngine.ready()) {
       $('modelInfo').textContent = 'Loading face models…';
       await FaceEngine.load([String(F.MODELS_CDN || '').trim(), 'models/'].filter(Boolean), p => $('modelInfo').textContent = 'Loading face models… ' + Math.round(p * 100) + '%');
       $('modelInfo').textContent = '✔ Face models ready';
@@ -352,11 +354,20 @@ $('start').onclick = async () => {
       }
     }
     if (metaUnsaved) log(`${metaUnsaved} photo(s) on the website moved to another folder or sub-folder: updated.`);
-    const todo =folder.files.filter(f => !have.has(f.id) || ((index.photos[have.get(f.id)].v || 1) < SCAN_V && !RESCAN.has(have.get(f.id))))
+    // gallery photos indexed before galleries skipped the face scan still carry faces: drop them (no download needed)
+    let dropped = 0;
+    if (noFaces) for (const f of folder.files) {
+      if (!have.has(f.id)) continue;
+      const pi = have.get(f.id), p = index.photos[pi];
+      if (p.n > 0 || p.v !== 0) { RESCAN.set(pi, { faces: [], bytes: new Int8Array(0) }); p.n = 0; p.v = 0; dropped++; }
+    }
+    if (dropped) log(`${dropped} gallery photo(s) had faces stored from before: removed (galleries are not face-scanned).`);
+    // v 0 = faces never scanned (gallery photo): scanned when it is moved into a day folder
+    const todo = folder.files.filter(f => !have.has(f.id) || (!noFaces && (index.photos[have.get(f.id)].v ?? 1) < SCAN_V && !RESCAN.has(have.get(f.id))))
       .sort((a, b) => (a.p + a.n).localeCompare(b.p + b.n, undefined, { numeric: true }));
     const again = todo.filter(f => have.has(f.id)).length;
     log(`Drive folder “${folder.folder}”: ${folder.files.length} photo(s). ${todo.length - again} new` +
-      (again ? `, ${again} scanned by an older version (scanning again to find missed faces)` : '') + `, ${folder.files.length - todo.length} already done.` +
+      (again ? `, ${again} not face-scanned yet or scanned by an older version (scanning them now)` : '') + `, ${folder.files.length - todo.length} already done.` +
       (skippedGone ? ` ${skippedGone} removed on request (skipped).` : ''));
     if (!todo.length) {
       await publish(label);   // photos scanned earlier whose saving failed
@@ -381,7 +392,8 @@ $('start').onclick = async () => {
         const before = old == null ? 0 : index.photos[old].n;
         const r = await processPhoto(got.b, f, day, old, subOf(f));
         added++;
-        log(`✔ ${r.name}  ←  ${f.p}${f.n}  (${r.faces} face${r.faces === 1 ? '' : 's'}` + (old == null ? ')' : `, was ${before})`));
+        log(noFaces ? `✔ ${r.name}  ←  ${f.p}${f.n}  (gallery: preview only)`
+          : `✔ ${r.name}  ←  ${f.p}${f.n}  (${r.faces} face${r.faces === 1 ? '' : 's'}` + (old == null ? ')' : `, was ${before})`));
       } catch (e) { failed++; log(`✖ ${f.p}${f.n}: ${e.message} (will be tried again next run)`); }
       if (waiting() >= PUBLISH_EVERY) await publish(label);
     }
@@ -401,10 +413,14 @@ $('start').onclick = async () => {
 async function processPhoto(blob, f, day, old, sub) {
   const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
   const s = Math.min(1, WORK_SIDE / Math.max(bmp.width, bmp.height));
-  const work = document.createElement('canvas'); work.width = Math.round(bmp.width * s); work.height = Math.round(bmp.height * s);
+  const W = Math.round(bmp.width * s), H = Math.round(bmp.height * s);   // size saved in the index (same for every photo)
+  // gallery photos skip the face scan: draw straight at preview size (no big 3000 px copy in memory)
+  const noFaces = isGal(day);
+  const ws = noFaces ? Math.min(1, THUMB / Math.max(bmp.width, bmp.height)) : s;
+  const work = document.createElement('canvas'); work.width = Math.max(1, Math.round(bmp.width * ws)); work.height = Math.max(1, Math.round(bmp.height * ws));
   const wc = work.getContext('2d'); wc.imageSmoothingQuality = 'high'; wc.drawImage(bmp, 0, 0, work.width, work.height); bmp.close && bmp.close();
 
-  const found = (await FaceEngine.detectThorough(work, 0.55))
+  const found = noFaces ? [] : (await FaceEngine.detectThorough(work, 0.55))
     .filter(x => Math.min(x.box[2] - x.box[0], x.box[3] - x.box[1]) >= MIN_FACE);
   const pi = old == null ? index.photos.length : old;
   // Photo number = preview name (p00457.jpg = "Photo #457" on the website). Numbers only go up, so a removed
@@ -424,7 +440,8 @@ async function processPhoto(blob, f, day, old, sub) {
   // only now change the index, so a failed photo leaves nothing half-added
   if (old == null) {
     index.faces.push(...faces); faceBytes.push(bytes);
-    const photo = { f: name, o: f.n, s: f.s, w: work.width, h: work.height, a: day, n: found.length, kb: Math.round(thumb.size / 1024), d: f.id, v: SCAN_V };
+    // v 0 = faces not scanned (gallery photo)
+    const photo = { f: name, o: f.n, s: f.s, w: W, h: H, a: day, n: found.length, kb: Math.round(thumb.size / 1024), d: f.id, v: noFaces ? 0 : SCAN_V };
     if (sub) photo.g = sub;   // sub-gallery
     index.photos.push(photo);
     index.next = num + 1;
@@ -432,10 +449,10 @@ async function processPhoto(blob, f, day, old, sub) {
   } else {
     // already on the website: keep its preview, replace its faces when saving
     RESCAN.set(pi, { faces, bytes });
-    Object.assign(index.photos[pi], { w: work.width, h: work.height, n: found.length, v: SCAN_V });
+    Object.assign(index.photos[pi], { w: W, h: H, n: found.length, v: noFaces ? 0 : SCAN_V });
   }
   refreshStats();
-  const d = document.createElement('div'); d.innerHTML = `<img src="${URL.createObjectURL(thumb)}"><span>${found.length} 👤</span>`;
+  const d = document.createElement('div'); d.innerHTML = `<img src="${URL.createObjectURL(thumb)}"><span>${noFaces ? '🖼' : found.length + ' 👤'}</span>`;
   $('preview').prepend(d); while ($('preview').children.length > 12) { URL.revokeObjectURL($('preview').lastChild.querySelector('img').src); $('preview').lastChild.remove(); }
   return { name, faces: found.length };
 }
