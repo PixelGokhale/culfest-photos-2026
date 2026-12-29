@@ -91,7 +91,7 @@ export default function App() {
       <header className="nav">
         <div className="nav-in">
           <a className="brand" href="#top" onClick={e => { e.preventDefault(); home(); }}>
-            {F.LOGO ? <img src={F.LOGO} alt="" /> : null}<span>{F.NAME || 'Culfest'} Photos</span>
+            {F.LOGO ? <img src={F.LOGO} alt="" /> : null}<span>{F.NAME || 'Culfest'} Visuals</span>
           </a>
           <nav className="nav-links" aria-label="Main">
             {!res && !showGal && site.open && meta && galleries(meta).length ? <a className="nav-link" href="#galleries">Galleries</a> : null}

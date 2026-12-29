@@ -50,7 +50,7 @@ export function HowItWorks() {
       <div className="container">
         <div className="center">
           <AnimatedContent distance={20}><span className="eyebrow">How it works</span></AnimatedContent>
-          <Title>Three steps. Ten seconds.</Title>
+          <Title>3 steps, 10 seconds</Title>
           <AnimatedContent distance={20} delay={0.2}><p className="lead">Built for a fest with thousands of photos and thousands of students.</p></AnimatedContent>
         </div>
         <div className="steps-wrap">
@@ -265,7 +265,14 @@ export function Footer() {
         <div><b>{F.NAME}</b>{F.TAGLINE ? ' · ' + F.TAGLINE : ''}</div>
         <div>{F.COLLEGE_NAME}</div>
         <div>{F.ORGANISER}</div>
-        <div style={{ marginTop: 10 }}>© {F.NAME}{F.CREDIT ? ' · Designed & Developed by ' + F.CREDIT : ''}</div>
+        {F.CREDIT ? (
+          <div className="footer-credit">
+            <span className="fc-rule" aria-hidden="true" />
+            <span className="fc-label">Designed &amp; developed by</span>
+            <span className="fc-name">{F.CREDIT}</span>
+          </div>
+        ) : null}
+        <div className="footer-copy">© {F.NAME}</div>
       </div>
     </footer>
   );
