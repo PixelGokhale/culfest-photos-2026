@@ -184,7 +184,9 @@ $('driveUrl').oninput = ready; $('sub').oninput = ready; $('day').onchange = () 
 
 /* ---------- GitHub ---------- */
 async function gh(path, opts = {}) {
-  const res = await fetch(GH + path, Object.assign({}, opts, { headers: Object.assign({
+  // cache: 'no-store': GitHub lets browsers keep answers for 60 s. A cached "latest version" right after a save
+  // made the next save think another laptop had changed the photo list ("changed by someone else"), over and over.
+  const res = await fetch(GH + path, Object.assign({ cache: 'no-store' }, opts, { headers: Object.assign({
     Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'
   }, opts.headers || {}) }));
   if (res.status === 401) throw new Error('GitHub did not accept the token (wrong or expired). Make a new one (step 1).');
@@ -330,7 +332,7 @@ async function listDrive(link) {
   const id = folderId(link);
   if (!id) throw new Error('That is not a Google Drive folder link. Open the folder in Drive and copy the link from the address bar.');
   let j;
-  try { j = await (await fetch(api + (api.includes('?') ? '&' : '?') + 'folder=' + encodeURIComponent(id))).json(); }
+  try { j = await (await fetch(api + (api.includes('?') ? '&' : '?') + 'folder=' + encodeURIComponent(id), { cache: 'no-store' })).json(); }
   catch (_) { throw new Error('Could not reach the photos Google script. Check PHOTOS_API_URL in config.js.'); }
   if (!j.ok) throw new Error(j.error === 'NOT_SHARED' ? 'That Drive folder is private. In Drive: Share → General access → Anyone with the link → Viewer.' : 'Drive said: ' + j.error);
   return j;
