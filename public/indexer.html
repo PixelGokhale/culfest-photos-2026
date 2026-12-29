@@ -364,7 +364,9 @@ $('start').onclick = async () => {
       `${added} photo(s) scanned` + (failed ? `, <span class="bad">${failed} could not be read</span> (see the list below; run again to retry)` : '') +
       '. The website shows them in about 2 minutes.';
   } catch (e) {
-    $('status').innerHTML = '<span class="bad">' + esc(e.message) + '</span>' + (waiting() ? ' Your scanned photos are not lost: press Start again to retry saving.' : '');
+    // after a conflict (another laptop changed the website) this tab's list is out of date: only a reload helps
+    $('status').innerHTML = '<span class="bad">' + esc(e.message) + '</span>' + (waiting() && !e.fatal ? ' Your scanned photos are not lost: press Start again to retry saving.' : '');
+    if (e.fatal) { connected = false; pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0; metaUnsaved = 0; refreshStats(); }
   } finally {
     running = false; $('stop').disabled = true; ready(false);
   }
@@ -447,8 +449,9 @@ async function publish(day) {
       if (now !== head) {
         // someone changed the repo since we read it: fine if the face list there is still the one we started from
         const remote = await ghRaw('public/photos/index.json', now);
-        const count = remote ? JSON.parse(new TextDecoder().decode(remote)).photos.length : 0;
-        if (count !== published) throw Object.assign(new Error('The website\'s photo list was changed by someone else while this was running (two indexers at once?). Reload this page and press Start again; photos that weren\'t saved are scanned again.'), { fatal: true });
+        const rj = remote ? JSON.parse(new TextDecoder().decode(remote)) : { photos: [] };
+        // same number of photos AND same "Start over" round, or another laptop changed things in between
+        if (rj.photos.length !== published || (Number(rj.r) || 0) !== (Number(index.r) || 0)) throw Object.assign(new Error('The website\'s photo list was changed by someone else while this was running (two indexers at once?). Reload this page and press Start again; photos that weren\'t saved are scanned again.'), { fatal: true });
         head = now;
       }
       const all = concatBytes(faceBytes); faceBytes = [all];
@@ -518,7 +521,7 @@ $('reset').onclick = async () => {
     $('resetInfo').innerHTML = `<span class="ok">✔ Removed ${removed.toLocaleString('en-IN')} photo(s).</span> The website updates in about 2 minutes. Now index each folder again (step 2 → Start).`;
     $('ghInfo').innerHTML = `<span class="ok">✔ Connected to ${esc(REPO)}</span>: 0 photos on the website.`;
   } catch (e) {
-    $('resetInfo').innerHTML = '<span class="bad">Nothing was removed: ' + esc(e.message) + ' Press Connect (step 1) and try again.</span>';
+    $('resetInfo').innerHTML = '<span class="bad">Something went wrong: ' + esc(e.message) + ' Press Connect (step 1) to see how many photos are on the website now, then try again if needed.</span>';
   } finally { resetting = false; ready(); }
 };
 

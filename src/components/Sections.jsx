@@ -149,7 +149,7 @@ export function Galleries({ meta, onPick }) {
 }
 
 const STEP = 36;   // photos added each time the end of the grid comes into view
-export function GalleryPage({ name, subName, meta, onOpen, onBack, onSub }) {
+export function GalleryPage({ name, subName, meta, metaErr, onOpen, onBack, onSub }) {
   const g = meta ? galleries(meta).find(x => x.name === name) : null;
   const sub = g ? Math.max(0, g.subs.findIndex(s => s.name === subName)) : 0;
   const [shown, setShown] = useState(STEP);
@@ -166,7 +166,7 @@ export function GalleryPage({ name, subName, meta, onOpen, onBack, onSub }) {
   useEffect(() => { window.scrollTo({ top: 0 }); }, [name]);
   if (!g) return (
     <section className="results"><div className="container">
-      <p className="notice info">This gallery has no photos yet.</p>
+      <p className="notice info">{!meta && !metaErr ? 'Loading the gallery…' : 'This gallery has no photos yet.'}</p>
       <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← Back</button>
     </div></section>
   );

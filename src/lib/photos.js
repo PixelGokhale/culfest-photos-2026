@@ -209,6 +209,12 @@ export function galleries(index) {
     for (const i of list) { const s = index.photos[i].g || ''; if (!by.has(s)) by.set(s, []); by.get(s).push(i); }
     const named = [...by.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const subs = named.length ? named.map(s => ({ name: s, list: by.get(s) })) : [{ name: '', list }];
+    // photos without a sub-gallery next to named ones (e.g. indexed before sub-galleries existed): their own "Other" card
+    if (named.length && by.has('')) {
+      const other = subs.find(s => s.name === 'Other');
+      if (other) other.list = other.list.concat(by.get('')).sort((a, b) => a - b);
+      else subs.push({ name: 'Other', list: by.get('') });
+    }
     const shown = subs.reduce((n, s) => n + s.list.length, 0);
     return { name: String(g.name || ''), note: String(g.note || ''), subs, count: shown, cover: subs[0].list[0] };
   }).filter(g => g.name && g.count);

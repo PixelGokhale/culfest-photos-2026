@@ -35,22 +35,36 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  // coming back from a gallery: return to the gallery cards
+  // coming back from a gallery: return to the gallery cards (not when the logo was tapped: that goes to the top)
+  const toTop = useRef(false);
   useEffect(() => {
-    if (!gal && lastGal.current) requestAnimationFrame(() => document.getElementById('galleries')?.scrollIntoView());
+    if (!gal && lastGal.current) {
+      if (toTop.current) window.scrollTo({ top: 0 });
+      else requestAnimationFrame(() => document.getElementById('galleries')?.scrollIntoView());
+    }
+    toTop.current = false;
     lastGal.current = gal;
   }, [gal]);
-  const openGal = useCallback((name, sub) => { window.location.hash = galHash(name, sub); }, []);
+  const plainUrl = () => window.location.pathname + window.location.search;
+  // Opening a gallery adds one history entry (marked gal), so the phone's Back button closes it.
+  const openGal = useCallback((name, sub) => {
+    window.history.pushState({ gal: true }, '', plainUrl() + galHash(name, sub));
+    setGal({ name, sub: sub || '' });
+  }, []);
   // switching tabs inside a gallery replaces the address, so Back still goes straight to the cards
   const switchSub = useCallback(sub => {
     setGal(g => {
       if (!g) return g;
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + galHash(g.name, sub));
+      window.history.replaceState(window.history.state, '', plainUrl() + galHash(g.name, sub));
       return { name: g.name, sub };
     });
   }, []);
-  const closeGal = useCallback(() => {
-    window.history.pushState(null, '', window.location.pathname + window.location.search);
+  // "← Back": step back in history when we opened the gallery ourselves (no loop with the phone's Back);
+  // after a shared link there is nothing to go back to, so just show the main page.
+  const closeGal = useCallback(top => {
+    toTop.current = top === true;
+    if (top !== true && window.history.state && window.history.state.gal) { window.history.back(); return; }
+    window.history.replaceState(null, '', plainUrl());
     setGal(null);
   }, []);
 
@@ -68,7 +82,7 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  const home = () => { setRes(null); if (gal) closeGal(); window.scrollTo({ top: 0 }); };
+  const home = () => { setRes(null); if (gal) closeGal(true); window.scrollTo({ top: 0 }); };
   const showGal = !res && gal && site.open;
 
   return (
@@ -90,7 +104,7 @@ export default function App() {
         {res ? (
           <Results res={res} index={res.index} onOpen={openLb} onAgain={home} />
         ) : showGal ? (
-          <GalleryPage name={gal.name} subName={gal.sub} meta={meta} onOpen={openLb} onBack={closeGal} onSub={switchSub} />
+          <GalleryPage name={gal.name} subName={gal.sub} meta={meta} metaErr={metaErr} onOpen={openLb} onBack={closeGal} onSub={switchSub} />
         ) : (
           <>
             <Hero metaErr={metaErr} site={site} paused={!!scan || !!lb} onScan={startScan} />
