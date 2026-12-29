@@ -90,7 +90,10 @@ export function match(selfies, { index, q8 }) {
   for (let i = 0; i < 512; i++) mean[i] /= n;
   const temps = selfies.concat([mean]);
   const best = new Map();
+  // Galleries (Artistic Memories, Precious Moments…) are browse-only: a face scan only searches the fest photos.
+  const skip = index.photos.map(p => isGallery(p.a));
   for (let i = 0; i < index.faces.length; i++) {
+    if (skip[index.faces[i][0]]) continue;
     let s = -1;
     for (const t of temps) s = Math.max(s, window.FaceEngine.simQ(t, q8, i * 512));
     const pi = index.faces[i][0];
@@ -220,13 +223,19 @@ export function galleries(index) {
   }).filter(g => g.name && g.count);
 }
 
-/** Groups photo indexes by gallery name, in index order. */
+/** Is this a browse-anyone gallery (Artistic Memories…)? Days (Day 1, Day 2…) are only an internal label. */
+export const isGallery = name => !!name && (Array.isArray(F.GALLERIES) ? F.GALLERIES : []).some(g => g.name === name);
+
+/** Groups search results for display: all fest photos together (key '', no heading; the day is never shown),
+    then one group per gallery. Order inside each group is kept (best match first). */
 export function byAlbum(list, index) {
-  const groups = new Map();
+  const groups = new Map([['', []]]);
   for (const pi of list) {
-    const a = index.photos[pi].a || 'Other photos';
-    if (!groups.has(a)) groups.set(a, []);
-    groups.get(a).push(pi);
+    const a = index.photos[pi].a;
+    const key = isGallery(a) ? a : '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(pi);
   }
+  if (!groups.get('').length) groups.delete('');
   return groups;
 }

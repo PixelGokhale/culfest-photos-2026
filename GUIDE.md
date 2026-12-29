@@ -142,11 +142,12 @@ You need a laptop or desktop with any modern browser (Chrome, Edge, Brave…), k
 
 **Galleries (Artistic Memories, Precious Moments).** Photos without faces (rangoli, mehndi, fine arts, mime)
 and the award ceremony are shown in galleries that everyone can browse without a face scan. The main page
-shows one card per gallery; tapping it opens the gallery with one button per sub-gallery (Fine Arts, Mime…).
+shows each gallery with one card per sub-gallery (Fine Arts, Mime…); tapping a card opens it.
 Each sub-gallery has its own Drive folder (saved in the portal). Index each one like a day: in step 4 pick it
 from the portal list (for example *Artistic Memories · Mime*), or choose the gallery, type the sub-gallery
-name and paste its folder link. Faces in gallery photos are still found by the face scan. If the same photo
-is in a day folder *and* a gallery folder, students see it once in their results.
+name and paste its folder link. **Gallery photos are not part of the face scan**: a scan only searches the
+day folders (Part 1, Part 2…), and students open the galleries to see the art and award photos.
+Visitors never see the day names; their results are one set of photos.
 To rename a gallery or add one, change `GALLERIES` in the photo site's `config.js` **and** `PHOTO_GALLERIES`
 in the portal's `config.js` (both lists must have the same names).
 

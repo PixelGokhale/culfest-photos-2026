@@ -4,11 +4,13 @@ import SplitText from '../reactbits/SplitText.jsx';
 import PhotoGrid from './PhotoGrid.jsx';
 import { byAlbum, downloadZip } from '../lib/photos.js';
 
-/** "We found N photos of you": grouped by day and event, with download-all and "Might be you". */
+/** "We found N photos of you": fest photos in one grid (days are never shown), gallery photos under the
+    gallery's name, with download-all and "Might be you". */
 export default function Results({ res, index, onOpen, onAgain }) {
   const { yes, maybe } = res;
   const [zipLabel, setZipLabel] = useState('');
   const groups = byAlbum(yes, index);
+  const shown = [...groups.values()].flat();   // the order on screen, so the viewer's ‹ › follow it
 
   const zip = async () => {
     setZipLabel('Preparing…');
@@ -43,8 +45,8 @@ export default function Results({ res, index, onOpen, onAgain }) {
         {yes.length ? (
           [...groups.entries()].map(([a, list]) => (
             <div key={a}>
-              {groups.size > 1 ? <h3 className="album-h">{a}<small>{list.length} photo{list.length === 1 ? '' : 's'}</small></h3> : null}
-              <PhotoGrid list={list} index={index} onOpen={(_, i) => onOpen(yes, yes.indexOf(list[i]))} />
+              {a && groups.size > 1 ? <h3 className="album-h">{a}<small>{list.length} photo{list.length === 1 ? '' : 's'}</small></h3> : null}
+              <PhotoGrid list={list} index={index} onOpen={(_, i) => onOpen(shown, shown.indexOf(list[i]))} />
             </div>
           ))
         ) : (

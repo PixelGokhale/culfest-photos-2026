@@ -30,7 +30,7 @@ const ICONS = [
 const STEPS = [
   { title: 'Scan your face', text: 'Look straight, then turn a little left and right. It takes about 10 seconds.' },
   { title: 'We match on your phone', text: 'Your phone compares your face with every face in the fest photos. Nothing about your face is uploaded or saved.' },
-  { title: 'Download in full quality', text: 'See every photo you\'re in, grouped by day, and download the original files from the fest Drive.' }
+  { title: 'Download in full quality', text: 'See every photo you\'re in and download the original files from the fest Drive.' }
 ];
 
 export function HowItWorks() {
