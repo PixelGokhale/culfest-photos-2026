@@ -45,6 +45,13 @@
   .card.danger { border-color: #e3a29b; background: #fff6f4; }
   .card.danger h2 { color: #8f1d15; }
   button.danger-btn { background: #b42318; color: #fff; }
+  .rm-list { display: grid; gap: 8px; margin-top: 10px; }
+  .rm-item { display: flex; gap: 12px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; font-size: 13px; }
+  .rm-item img { width: 84px; height: 64px; object-fit: cover; border-radius: 8px; background: #efe3cc; flex: none; }
+  .rm-item b { color: var(--maroon); }
+  .rm-item .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .rm-item input { width: 20px; height: 20px; flex: none; }
+  .rm-item button { padding: 6px 10px; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -105,6 +112,18 @@
     <div id="log"></div>
   </div>
 
+  <div class="card">
+    <h2>🗑 Remove a photo (when someone asks)</h2>
+    <p class="hint" style="margin-top:0">Students see a <b>Photo #</b> at the top of every photo they open. Type that number (or several: <code>457, 892</code>),
+      or part of the file name (<code>DSC_0123</code>), then <b>Find</b>. Removing takes the photo, its faces and its preview off the website in about 2 minutes.
+      Google Drive is <b>not</b> touched, and re-indexing that folder will <b>not</b> bring it back.</p>
+    <div class="row"><div style="flex:1;min-width:200px"><input type="text" id="rmQ" placeholder="Photo # or file name" autocomplete="off"></div>
+      <button type="button" id="rmFind" class="ghost" disabled>Find</button></div>
+    <div id="rmList" class="rm-list"></div>
+    <div class="row" style="margin-top:10px"><button type="button" id="rmGo" class="danger-btn" hidden>Remove selected</button><span id="rmInfo" class="hint"></span></div>
+    <details id="rmDoneBox" hidden><summary id="rmDoneSum">Removed photos</summary><div id="rmDone" class="rm-list"></div></details>
+  </div>
+
   <div class="card danger">
     <h2>⚠ Start over: remove every photo from the website</h2>
     <p class="hint" style="margin-top:0">Use this once, to clear the <b>test photos</b> before indexing the final ones.
@@ -136,7 +155,7 @@ const GH = String(F.GITHUB_API || 'https://api.github.com').replace(/\/$/, '');
 const TOKEN_KEY = 'culfestIndexerToken';
 const photosApi = () => String(F.PHOTOS_API_URL || '').trim();
 
-let token = '', head = '', index = null, faceBytes = [], published = 0, pendingThumbs = [], running = false, connected = false, resetting = false;
+let token = '', head = '', index = null, faceBytes = [], published = 0, pendingThumbs = [], running = false, connected = false, resetting = false, removing = false, seenUpdated = '';
 const RESCAN = new Map();   // photo number → new faces for photos already on the website (applied when saving)
 let rescansUnsaved = 0;     // re-scans already merged into the face list but not saved yet
 let metaUnsaved = 0;        // photos moved to another folder / sub-gallery, not saved yet
@@ -204,11 +223,11 @@ async function connect() {
     if (repo.permissions && repo.permissions.push === false) throw new Error('This token can only read ' + REPO + '. Give it "Contents: Read and write".');
     head = await headSha();
     const r = await readIndex(head);
-    index = r.index; faceBytes = [r.bytes]; published = index.photos.length; pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0; metaUnsaved = 0;
+    index = r.index; faceBytes = [r.bytes]; published = index.photos.length; seenUpdated = String(index.updated || ''); pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0; metaUnsaved = 0;
     try { localStorage.setItem(TOKEN_KEY, token); } catch (_) {}
     connected = true;
     $('ghInfo').innerHTML = `<span class="ok">✔ Connected to ${esc(REPO)}</span>: ${index.photos.length.toLocaleString('en-IN')} photo(s) already on the website.`;
-    refreshStats(); showSub();
+    refreshStats(); showSub(); showRemoved();
   } catch (e) { $('ghInfo').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
   finally { $('connect').disabled = false; ready(); }
 }
@@ -248,8 +267,10 @@ $('pfSel').onchange = () => {
 
 function ready(say) {
   const needSub = isGal($('day').value) && !$('sub').value.trim();
-  $('start').disabled = running || resetting || !connected || !$('driveUrl').value.trim() || needSub;
-  $('reset').disabled = running || resetting || !connected;
+  $('start').disabled = running || resetting || removing || !connected || !$('driveUrl').value.trim() || needSub;
+  $('reset').disabled = running || resetting || removing || !connected;
+  $('rmFind').disabled = running || resetting || removing || !connected;
+  $('rmGo').disabled = running || resetting || removing || !connected;
   if (say === false || running || !connected) return;
   $('status').textContent = !$('driveUrl').value.trim() ? 'Choose a day or gallery and its Drive folder.'
     : needSub ? 'Type the sub-gallery name (for example Mime).' : 'Ready. Press Start.';
@@ -299,7 +320,7 @@ $('stop').onclick = () => { running = false; $('stop').disabled = true; $('statu
 window.addEventListener('beforeunload', e => { if (running || waiting()) { e.preventDefault(); e.returnValue = ''; } });
 
 $('start').onclick = async () => {
-  if (running || resetting) return;
+  if (running || resetting || removing) return;
   running = true; ready(); $('stop').disabled = false;
   const day = $('day').value;
   let failed = 0, added = 0;
@@ -313,6 +334,10 @@ $('start').onclick = async () => {
     const folder = await listDrive($('driveUrl').value.trim());
     // photos already on the website: skip, unless they were scanned by an older version (then scan again)
     const have = new Map(); index.photos.forEach((p, i) => { if (p.d) have.set(p.d, i); });
+    // photos removed on request ("Remove a photo" below): never put back by re-indexing
+    const gone = new Set((index.removed || []).map(x => x.d).filter(Boolean));
+    const skippedGone = folder.files.filter(f => gone.has(f.id)).length;
+    if (skippedGone) folder.files = folder.files.filter(f => !gone.has(f.id));
     // galleries: every photo of this folder belongs to the chosen sub-gallery (Mime, Rangoli, Awards…)
     const chosenSub = isGal(day) ? $('sub').value.trim() : '';
     const subOf = () => chosenSub;
@@ -331,7 +356,8 @@ $('start').onclick = async () => {
       .sort((a, b) => (a.p + a.n).localeCompare(b.p + b.n, undefined, { numeric: true }));
     const again = todo.filter(f => have.has(f.id)).length;
     log(`Drive folder “${folder.folder}”: ${folder.files.length} photo(s). ${todo.length - again} new` +
-      (again ? `, ${again} scanned by an older version (scanning again to find missed faces)` : '') + `, ${folder.files.length - todo.length} already done.`);
+      (again ? `, ${again} scanned by an older version (scanning again to find missed faces)` : '') + `, ${folder.files.length - todo.length} already done.` +
+      (skippedGone ? ` ${skippedGone} removed on request (skipped).` : ''));
     if (!todo.length) {
       await publish(label);   // photos scanned earlier whose saving failed
       $('status').innerHTML = `<span class="ok">Nothing new.</span> All ${folder.files.length} photo(s) of this folder are on the website.`; return;
@@ -381,8 +407,11 @@ async function processPhoto(blob, f, day, old, sub) {
   const found = (await FaceEngine.detectThorough(work, 0.55))
     .filter(x => Math.min(x.box[2] - x.box[0], x.box[3] - x.box[1]) >= MIN_FACE);
   const pi = old == null ? index.photos.length : old;
-  // after "Start over" (index.r = 1, 2…) previews get new names (r1-p00001.jpg), so phones never show a cached test preview
-  const name = old == null ? (index.r ? 'r' + index.r + '-' : '') + 'p' + String(pi + 1).padStart(5, '0') + '.jpg' : index.photos[old].f;
+  // Photo number = preview name (p00457.jpg = "Photo #457" on the website). Numbers only go up, so a removed
+  // photo's number is never given to another photo. After "Start over" (index.r = 1, 2…) previews get
+  // new names (r1-p00001.jpg), so phones never show a cached test preview.
+  const num = old == null ? nextNumber() : 0;
+  const name = old == null ? (index.r ? 'r' + index.r + '-' : '') + 'p' + String(num).padStart(5, '0') + '.jpg' : index.photos[old].f;
   const bytes = new Int8Array(found.length * 512), faces = [];
   for (let k = 0; k < found.length; k++) {
     const x = found[k];
@@ -398,6 +427,7 @@ async function processPhoto(blob, f, day, old, sub) {
     const photo = { f: name, o: f.n, s: f.s, w: work.width, h: work.height, a: day, n: found.length, kb: Math.round(thumb.size / 1024), d: f.id, v: SCAN_V };
     if (sub) photo.g = sub;   // sub-gallery
     index.photos.push(photo);
+    index.next = num + 1;
     pendingThumbs.push({ name, blob: thumb });
   } else {
     // already on the website: keep its preview, replace its faces when saving
@@ -408,6 +438,17 @@ async function processPhoto(blob, f, day, old, sub) {
   const d = document.createElement('div'); d.innerHTML = `<img src="${URL.createObjectURL(thumb)}"><span>${found.length} 👤</span>`;
   $('preview').prepend(d); while ($('preview').children.length > 12) { URL.revokeObjectURL($('preview').lastChild.querySelector('img').src); $('preview').lastChild.remove(); }
   return { name, faces: found.length };
+}
+// "Photo #457" ⇄ p00457.jpg / r1-p00457.jpg
+const photoNo = f => { const m = /p(\d+)\.jpg$/i.exec(String(f || '')); return m ? Number(m[1]) : 0; };
+// next free photo number: saved in the index (index.next); older indexes work it out from the photos
+const roundOf = f => (/^r(\d+)-/.exec(String(f || '')) || [0, 0])[1] * 1;
+function nextNumber(ix = index) {
+  const r = Number(ix.r) || 0;
+  let n = Number(ix.next) || 0;
+  for (const p of ix.photos) n = Math.max(n, photoNo(p.f) + 1);
+  for (const x of ix.removed || []) if (roundOf(x.f) === r) n = Math.max(n, photoNo(x.f) + 1);
+  return Math.max(n, 1);
 }
 function resized(canvas, side, q) {
   const s = Math.min(1, side / Math.max(canvas.width, canvas.height));
@@ -450,8 +491,9 @@ async function publish(day) {
         // someone changed the repo since we read it: fine if the face list there is still the one we started from
         const remote = await ghRaw('public/photos/index.json', now);
         const rj = remote ? JSON.parse(new TextDecoder().decode(remote)) : { photos: [] };
-        // same number of photos AND same "Start over" round, or another laptop changed things in between
-        if (rj.photos.length !== published || (Number(rj.r) || 0) !== (Number(index.r) || 0)) throw Object.assign(new Error('The website\'s photo list was changed by someone else while this was running (two indexers at once?). Reload this page and press Start again; photos that weren\'t saved are scanned again.'), { fatal: true });
+        // the photo list on GitHub must still be the exact one this tab last read or saved (same save time,
+        // same count, same "Start over" round); otherwise another laptop indexed, removed or reset in between
+        if (String(rj.updated || '') !== seenUpdated || rj.photos.length !== published || (Number(rj.r) || 0) !== (Number(index.r) || 0)) throw Object.assign(new Error('The website\'s photo list was changed by someone else while this was running (two indexers at once?). Reload this page and press Start again; photos that weren\'t saved are scanned again.'), { fatal: true });
         head = now;
       }
       const all = concatBytes(faceBytes); faceBytes = [all];
@@ -470,7 +512,7 @@ async function publish(day) {
       const commit = await (await gh(`/repos/${REPO}/git/commits`, { method: 'POST', body: JSON.stringify({
         message: `Photos: ${day || 'no day'} ${what} (total ${index.photos.length})`, tree: tree.sha, parents: [head] }) })).json();
       await gh(`/repos/${REPO}/git/refs/heads/${BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
-      head = commit.sha; published = index.photos.length; pendingThumbs = []; rescansUnsaved = 0; metaUnsaved = 0;
+      head = commit.sha; published = index.photos.length; seenUpdated = index.updated; pendingThumbs = []; rescansUnsaved = 0; metaUnsaved = 0;
       refreshStats();
       log(`— saved to the website: ${what}, ${index.photos.length} in total`);
       return;
@@ -485,10 +527,10 @@ async function publish(day) {
 /* ---------- Start over: one commit that empties the photo list and deletes every preview pack ----------
    Drive is never touched. The old photos stay in the repo's history on GitHub, so this can be undone there. */
 $('reset').onclick = async () => {
-  if (running || resetting || !connected) return;
+  if (running || resetting || removing || !connected) return;
   const n = published;
   const typed = prompt(`This removes ALL ${n.toLocaleString('en-IN')} photo(s) from the website (every day and gallery).\n` +
-    'Google Drive is not touched.\n\nType RESET to confirm:');
+    'Google Drive is not touched. Photos removed on request stay removed.\n\nType RESET to confirm:');
   if (typed == null) return;
   if (typed.trim() !== 'RESET') { $('resetInfo').innerHTML = '<span class="bad">Not removed: you have to type RESET.</span>'; return; }
   if (waiting() && !confirm(`${waiting()} photo(s) scanned here are not saved yet. They will be thrown away too. Continue?`)) return;
@@ -504,7 +546,9 @@ $('reset').onclick = async () => {
     const hasFaces = Array.isArray(dirList) && dirList.some(f => f.path === 'public/photos/faces.bin');
     const remote = await ghRaw('public/photos/index.json', now);
     const old = remote ? JSON.parse(new TextDecoder().decode(remote)) : {};
+    // photos removed on request stay removed: re-indexing their folder after starting over still skips them
     const empty = { v: old.v || 1, q: old.q || 400, r: (Number(old.r) || 0) + 1, updated: new Date().toISOString(), photos: [], faces: [], albums: {} };
+    if (Array.isArray(old.removed) && old.removed.length) empty.removed = old.removed;
     const tree = [{ path: 'public/photos/index.json', mode: '100644', type: 'blob', sha: await blobSha(new Blob([JSON.stringify(empty)])) }];
     if (hasFaces) tree.push({ path: 'public/photos/faces.bin', mode: '100644', type: 'blob', sha: null });
     for (const f of list) if (f.type === 'file') tree.push({ path: f.path, mode: '100644', type: 'blob', sha: null });
@@ -514,9 +558,9 @@ $('reset').onclick = async () => {
     const commit = await (await gh(`/repos/${REPO}/git/commits`, { method: 'POST', body: JSON.stringify({
       message: `Photos: start over (removed ${removed} photo(s), ${list.length} preview pack(s))`, tree: t.sha, parents: [now] }) })).json();
     await gh(`/repos/${REPO}/git/refs/heads/${BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
-    head = commit.sha; index = empty; faceBytes = []; published = 0; pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0; metaUnsaved = 0;
+    head = commit.sha; index = empty; faceBytes = []; published = 0; seenUpdated = empty.updated; pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0; metaUnsaved = 0;
     $('preview').innerHTML = ''; $('bar').style.width = '0';
-    refreshStats(); showSub();
+    refreshStats(); showSub(); showRemoved();
     log(`— start over: removed ${removed} photo(s) from the website. Drive was not touched.`);
     $('resetInfo').innerHTML = `<span class="ok">✔ Removed ${removed.toLocaleString('en-IN')} photo(s).</span> The website updates in about 2 minutes. Now index each folder again (step 2 → Start).`;
     $('ghInfo').innerHTML = `<span class="ok">✔ Connected to ${esc(REPO)}</span>: 0 photos on the website.`;
@@ -524,6 +568,146 @@ $('reset').onclick = async () => {
     $('resetInfo').innerHTML = '<span class="bad">Something went wrong: ' + esc(e.message) + ' Press Connect (step 1) to see how many photos are on the website now, then try again if needed.</span>';
   } finally { resetting = false; ready(); }
 };
+
+/* ---------- Remove a photo on request ----------
+   One commit: the photo leaves index.json, its faces leave index.json + faces.bin (same order kept), its preview
+   leaves its pack zip, and it goes on index.removed so re-indexing its Drive folder skips it. Drive is not touched. */
+const placeOf = p => [p.a, p.g].filter(Boolean).join(' · ');
+const rmItem = (p, extra) => `<div class="rm-item">${extra.check || ''}${extra.noImg ? '' : `<img src="photos/thumbs/${encodeURIComponent(p.f)}" alt="" onerror="this.style.visibility='hidden'">`}
+  <span class="grow"><b>Photo #${photoNo(p.f)}</b> · ${esc(p.o || p.f)}<br>${esc(placeOf(p))}${p.n != null ? ' · ' + p.n + ' face' + (p.n === 1 ? '' : 's') : ''}${extra.note || ''}</span>${extra.btn || ''}</div>`;
+
+function rmSearch(q) {
+  q = q.trim();
+  const parts = q.split(/[\s,;]+/).map(s => s.replace(/^#/, '')).filter(Boolean);
+  if (parts.length && parts.every(s => /^\d+$/.test(s))) {
+    const want = parts.map(Number);
+    const hits = index.photos.filter(p => want.includes(photoNo(p.f)));
+    return { hits, missing: want.filter(n => !hits.some(p => photoNo(p.f) === n)) };
+  }
+  const t = q.toLowerCase().replace(/\.(jpe?g|png|heic|heif|webp)$/i, '');
+  return { hits: t.length < 2 ? [] : index.photos.filter(p => String(p.o || '').toLowerCase().includes(t)).slice(0, 60), missing: [] };
+}
+$('rmQ').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('rmFind').disabled) $('rmFind').click(); });
+$('rmFind').onclick = () => {
+  $('rmInfo').textContent = '';
+  const { hits, missing } = rmSearch($('rmQ').value);
+  $('rmList').innerHTML = hits.map(p => rmItem(p, { check: `<input type="checkbox" data-f="${esc(p.f)}" checked aria-label="Remove Photo #${photoNo(p.f)}">` })).join('');
+  $('rmGo').hidden = !hits.length;
+  $('rmInfo').innerHTML = (!hits.length ? '<span class="bad">No photo found.</span> Check the number (it is shown at the top of the photo on the website). ' : `${hits.length} found. Untick any that should stay. `) +
+    (missing.length ? `<span class="bad">Not on the website: #${missing.join(', #')}</span>` : '');
+};
+$('rmGo').onclick = async () => {
+  if (running || resetting || removing || !connected) return;
+  const fs = [...$('rmList').querySelectorAll('input:checked')].map(x => x.dataset.f);
+  if (!fs.length) { $('rmInfo').innerHTML = '<span class="bad">Tick at least one photo.</span>'; return; }
+  const list = index.photos.filter(p => fs.includes(p.f)).map(p => `Photo #${photoNo(p.f)}  ${p.o || ''}`).join('\n');
+  if (!confirm(`Remove ${fs.length} photo(s) from the website?\n\n${list}\n\nGoogle Drive is not touched. You can put it back later from "Removed photos".`)) return;
+  removing = true; ready(false); $('rmInfo').textContent = 'Removing…';
+  try {
+    const r = await removePhotos(fs);
+    $('rmList').innerHTML = ''; $('rmGo').hidden = true; $('rmQ').value = '';
+    $('rmInfo').innerHTML = `<span class="ok">✔ Removed ${r.map(p => '#' + photoNo(p.f)).join(', ')}.</span> Gone from the website in about 2 minutes.`;
+  } catch (e) {
+    $('rmInfo').innerHTML = '<span class="bad">' + esc(e.message) + '</span>';
+  } finally { removing = false; ready(); }
+};
+
+// writes files in one commit on top of `base` (null blob = delete the file); returns the new commit sha
+async function commitFiles(base, files, message) {
+  const shas = await Promise.all(files.map(([, b]) => b ? blobSha(b) : null));
+  const c = await (await gh(`/repos/${REPO}/git/commits/${base}`)).json();
+  const t = await (await gh(`/repos/${REPO}/git/trees`, { method: 'POST', body: JSON.stringify({ base_tree: c.tree.sha,
+    tree: files.map(([path], i) => ({ path, mode: '100644', type: 'blob', sha: shas[i] })) }) })).json();
+  const commit = await (await gh(`/repos/${REPO}/git/commits`, { method: 'POST', body: JSON.stringify({ message, tree: t.sha, parents: [base] }) })).json();
+  await gh(`/repos/${REPO}/git/refs/heads/${BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
+  return commit.sha;
+}
+async function listDir(path, ref) {
+  const r = await gh(`/repos/${REPO}/contents/${path}?ref=${encodeURIComponent(ref)}`, { allow404: true });
+  const j = r ? await r.json() : [];
+  return Array.isArray(j) ? j : [];
+}
+// which pack zip holds this preview: packs are named after their first and last preview (p00001-p00200.zip)
+function packCovers(packName, f) {
+  const m = /^((?:r\d+-)?p\d+)-((?:r\d+-)?p\d+)\.zip$/.exec(packName);
+  if (!m) return false;
+  const a = m[1] + '.jpg', b = m[2] + '.jpg', n = photoNo(f);
+  return roundOf(a) === roundOf(f) && photoNo(a) <= n && n <= photoNo(b);
+}
+
+async function removePhotos(fs) {
+  if (waiting()) throw new Error('Some scanned photos are not saved yet. Let the indexer finish saving first, then remove.');
+  const now = await headSha();
+  // always work on the newest list on GitHub (another laptop may have added photos since this page loaded)
+  const { index: ix, bytes } = await readIndex(now);
+  const kill = new Set(); ix.photos.forEach((p, i) => { if (fs.includes(p.f)) kill.add(i); });
+  if (!kill.size) throw new Error('Those photos are no longer on the website. Press Connect (step 1) to refresh.');
+  const gone = [], keep = [], newPos = new Map();
+  ix.photos.forEach((p, i) => { if (kill.has(i)) gone.push(p); else { newPos.set(i, keep.length); keep.push(p); } });
+  const faces = [], chunks = [];
+  ix.faces.forEach((fc, k) => { if (!kill.has(fc[0])) { faces.push([newPos.get(fc[0]), ...fc.slice(1)]); chunks.push(bytes.subarray(k * 512, (k + 1) * 512)); } });
+  const allBytes = concatBytes(chunks);
+  const at = new Date().toISOString();
+  const out = Object.assign({}, ix, { photos: keep, faces, updated: at, next: nextNumber(ix) });
+  out.removed = (ix.removed || []).concat(gone.map(p => Object.assign({ f: p.f, o: p.o, s: p.s, d: p.d, a: p.a }, p.g ? { g: p.g } : {}, { at })));
+
+  // previews: take them out of their pack zips
+  const packs = (await listDir('public/photos/packs', now)).filter(x => x.type === 'file' && /\.zip$/.test(x.name));
+  const changed = new Map();   // pack path → JSZip
+  const notFound = [];
+  for (const p of gone) {
+    let done = false;
+    const order = packs.filter(x => packCovers(x.name, p.f)).concat(packs.filter(x => !packCovers(x.name, p.f)));
+    for (const pk of order) {
+      let z = changed.get(pk.path);
+      if (!z) { const raw = await ghRaw(pk.path, now); if (!raw) continue; z = await JSZip.loadAsync(raw); }
+      if (z.file(p.f)) { z.remove(p.f); changed.set(pk.path, z); done = true; break; }
+    }
+    if (!done) notFound.push(p.f);
+  }
+  const files = [['public/photos/index.json', new Blob([JSON.stringify(out)])]];
+  const hasFacesBin = (await listDir('public/photos', now)).some(x => x.path === 'public/photos/faces.bin');
+  if (allBytes.length) files.push(['public/photos/faces.bin', new Blob([allBytes])]);
+  else if (hasFacesBin) files.push(['public/photos/faces.bin', null]);
+  for (const [path, z] of changed) {
+    const left = Object.values(z.files).filter(x => !x.dir).length;
+    files.push([path, left ? await z.generateAsync({ type: 'blob', compression: 'STORE' }) : null]);
+  }
+  const nums = gone.map(p => '#' + photoNo(p.f)).join(', ');
+  head = await commitFiles(now, files, `Photos: removed ${nums} on request (total ${keep.length})`);
+  index = out; faceBytes = [allBytes]; published = keep.length; seenUpdated = at;
+  refreshStats(); showRemoved(); showSub();
+  log(`— removed ${nums} from the website (Drive not touched)` + (notFound.length ? `; preview already missing for ${notFound.join(', ')}` : ''));
+  return gone;
+}
+
+async function putBack(f) {
+  if (running || resetting || removing || !connected) return;
+  const x = (index.removed || []).find(y => y.f === f);
+  if (!x || !confirm(`Put back Photo #${photoNo(f)} (${x.o || ''})?\n\nIt comes back the next time its folder (${placeOf(x)}) is indexed, with a new Photo #.`)) return;
+  removing = true; ready(false);
+  try {
+    if (waiting()) throw new Error('Some scanned photos are not saved yet. Let the indexer finish saving first.');
+    const now = await headSha();
+    const { index: ix, bytes } = await readIndex(now);
+    const at = new Date().toISOString();
+    const out = Object.assign({}, ix, { updated: at, next: nextNumber(ix), removed: (ix.removed || []).filter(y => y.f !== f) });
+    head = await commitFiles(now, [['public/photos/index.json', new Blob([JSON.stringify(out)])]], `Photos: put back #${photoNo(f)} (indexed again next run)`);
+    index = out; faceBytes = [bytes]; published = out.photos.length; seenUpdated = at;
+    refreshStats(); showRemoved();
+    log(`— Photo #${photoNo(f)} put back: index ${placeOf(x)} again to add it.`);
+  } catch (e) { alert(e.message); }
+  finally { removing = false; ready(); }
+}
+function showRemoved() {
+  const list = (index && index.removed) || [];
+  $('rmDoneBox').hidden = !list.length;
+  $('rmDoneSum').textContent = `Removed photos (${list.length})`;
+  $('rmDone').innerHTML = list.slice().reverse().map(x => rmItem(Object.assign({ n: null }, x), { noImg: true,
+    note: x.at ? ' · removed ' + esc(new Date(x.at).toLocaleDateString('en-IN')) : '',
+    btn: `<button type="button" class="ghost" data-back="${esc(x.f)}">Put back</button>` })).join('');
+}
+$('rmDone').addEventListener('click', e => { const b = e.target.closest('[data-back]'); if (b) putBack(b.dataset.back); });
 
 function refreshStats() {
   $('stPhotos').textContent = published.toLocaleString('en-IN');

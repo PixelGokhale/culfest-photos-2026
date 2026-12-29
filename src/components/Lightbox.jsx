@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { thumbUrl, viewUrls, fullUrl, isGallery } from '../lib/photos.js';
+import { thumbUrl, viewUrls, fullUrl, isGallery, photoNo } from '../lib/photos.js';
 
 gsap.registerPlugin(useGSAP);
 
@@ -63,7 +63,7 @@ export default function Lightbox({ list, start, index, onClose }) {
   return (
     <div className="lb" ref={root} role="dialog" aria-modal="true" aria-label="Photo viewer" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <div className="lb-top">
-        <span>{i + 1} / {list.length}{isGallery(p.a) ? ' · ' + p.a + (p.g ? ' · ' + p.g : '') : ''}</span>
+        <span>{i + 1} / {list.length}{photoNo(p) ? ' · Photo #' + photoNo(p) : ''}{isGallery(p.a) ? ' · ' + p.a + (p.g ? ' · ' + p.g : '') : ''}</span>
         <button type="button" className="lb-btn" onClick={onClose} autoFocus>✕ Close</button>
       </div>
       <div className="lb-img" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>

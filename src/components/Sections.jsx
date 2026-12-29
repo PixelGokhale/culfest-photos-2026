@@ -205,7 +205,7 @@ const FAQS = [
   ['Are the downloads full quality?', 'Yes. ⬇ Download on any photo, and "Download all", give you the original files straight from the fest Google Drive.'],
   ['My camera doesn\'t work.', 'Allow the camera for this site in your browser settings. If it still won\'t open, the scan screen lets you use a clear photo of your face instead.'],
   ['The first scan is slow.', 'The first time, your phone downloads the face models (about 16 MB). After that they are saved by your browser, so the next scan starts in seconds.'],
-  ['I want a photo of me removed.', F.PHOTO_NOTE || 'Contact the organisers.']
+  ['I want a photo of me removed.', 'Open the photo and note the Photo # at the top (for example "Photo #457"). ' + (F.PHOTO_NOTE || 'Send it to the organisers and they will remove it.')]
 ];
 
 export function Faq() {

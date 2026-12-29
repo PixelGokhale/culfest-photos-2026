@@ -196,11 +196,22 @@ Edit on github.com with ✎. No rebuild knowledge needed. Keep every `'` and `,`
 | `GALLERIES` | The browse-only sections (name + one-line description). Names must match the portal. |
 | `COLORS` | Background, maroon and gold |
 
-## Removing a photo
+## Removing a photo (when someone asks)
 
-Delete the photo from the Drive folder (or move it out of the shared folder). Its preview stays in
-search results, but tapping it or downloading no longer shows the photo. To remove the preview too,
-ask whoever maintains the site to take it out of `public/photos/index.json`.
+Every photo on the website shows a **Photo #** at the top when it is opened (for example *Photo #457*).
+Ask the student for that number.
+
+1. Open the Photo Indexer and press **Connect**.
+2. In **🗑 Remove a photo**, type the number (several: `457, 892`) or part of the file name, press **Find**.
+3. Check the preview, untick any that should stay, press **Remove selected** and confirm.
+
+About 2 minutes later the photo, its faces and its preview are gone from the website (search results,
+galleries, downloads). Google Drive is not touched, and indexing that folder again does **not** bring
+it back, not even after *Start over*. If you also want the Drive copy gone, delete it in Drive yourself.
+To undo, open **Removed photos** and press **Put back**; it comes back (with a new Photo #) the next
+time its folder is indexed. Photo numbers are never reused.
+Don't remove photos while another laptop is indexing: its next save is refused (safely) and it has to
+reload and press Start again.
 
 ## Starting over (removing the test photos)
 

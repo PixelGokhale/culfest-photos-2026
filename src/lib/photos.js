@@ -223,6 +223,9 @@ export function galleries(index) {
   }).filter(g => g.name && g.count);
 }
 
+/** "Photo #457": the number in the preview's name (p00457.jpg, r1-p00457.jpg). Students quote it to get a photo removed. */
+export const photoNo = p => { const m = /p(\d+)\.jpg$/i.exec(String((p && p.f) || '')); return m ? Number(m[1]) : 0; };
+
 /** Is this a browse-anyone gallery (Artistic Memories…)? Days (Day 1, Day 2…) are only an internal label. */
 export const isGallery = name => !!name && (Array.isArray(F.GALLERIES) ? F.GALLERIES : []).some(g => g.name === name);
 
