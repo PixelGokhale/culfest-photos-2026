@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { thumbUrl, viewUrls, fullUrl, isGallery, photoNo } from '../lib/photos.js';
+import { thumbUrl, viewUrls, fullUrl, isGallery, photoNo, downloadOne } from '../lib/photos.js';
 
 gsap.registerPlugin(useGSAP);
 
@@ -12,6 +12,23 @@ export default function Lightbox({ list, start, index, onClose }) {
   const root = useRef(null), imgRef = useRef(null), touch = useRef(null);
   const p = index.photos[list[i]];
   const go = d => setI(k => (k + d + list.length) % list.length);
+
+  // ⬇ Download saves the original right here (no trip to Google Drive, so the page and the results stay).
+  // Only if that fails, the Drive download opens in a new tab.
+  const [dl, setDl] = useState('');
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    if (dl) return;
+    setDl('Saving…'); setFailed(false);
+    try {
+      const r = await downloadOne(p);
+      setDl(r.full ? '✔ Saved' : '✔ Saved (smaller copy)');
+      setTimeout(() => setDl(d => (d.startsWith('✔') ? '' : d)), 1800);
+    } catch (_) {
+      setDl(''); setFailed(true);   // then a link to the Drive download is offered (a tap, so it isn't blocked)
+    }
+  };
+  useEffect(() => { setDl(''); setFailed(false); }, [i]);
 
   // thumbnail instantly, then swap in the best big copy that loads
   useEffect(() => {
@@ -72,9 +89,10 @@ export default function Lightbox({ list, start, index, onClose }) {
       <div className="lb-nav">
         <button type="button" className="lb-btn" onClick={() => go(-1)} aria-label="Previous photo">‹</button>
         <div className="mid">
-          <a className="btn btn-gold btn-sm" href={fullUrl(p)} {...(p.d ? { target: '_blank', rel: 'noopener' } : { download: 'Culfest_' + p.f })}>
-            ⬇ Download
-          </a>        </div>
+          {failed
+            ? <a className="btn btn-gold btn-sm" href={fullUrl(p)} target="_blank" rel="noopener">Open full photo ↗</a>
+            : <button type="button" className="btn btn-gold btn-sm" onClick={save} disabled={!!dl}>{dl || '⬇ Download'}</button>}
+        </div>
         <button type="button" className="lb-btn" onClick={() => go(1)} aria-label="Next photo">›</button>
       </div>
     </div>

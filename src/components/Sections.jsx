@@ -200,7 +200,7 @@ export function GalleryPage({ name, subName, meta, metaErr, onOpen, onBack, onSu
 
 const FAQS = [
   ['Is my face uploaded anywhere?', 'No. The face models download to your phone once, and the scan and matching happen there. Nothing about your face is sent to any server, and nothing is saved after you close the page.'],
-  ['It didn\'t find all my photos.', 'Scan again in good light, facing the camera, without sunglasses or a mask. Check "Might be you" below your results. Very small faces at the back of a crowd may not be found.'],
+  ['It didn\'t find all my photos.', 'Scan again in good light, facing the camera, without sunglasses or a mask. Very small faces at the back of a crowd may not be found.'],
   ['It shows a photo that isn\'t me.', 'Face matching isn\'t perfect, especially in group shots. Just skip it.'],
   ['Are the downloads full quality?', 'Yes. ⬇ Download on any photo, and "Download all", give you the original files straight from the fest Google Drive.'],
   ['My camera doesn\'t work.', 'Allow the camera for this site in your browser settings. If it still won\'t open, the scan screen lets you use a clear photo of your face instead.'],

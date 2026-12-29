@@ -6,13 +6,13 @@ import { HowItWorks, Galleries, GalleryPage, Privacy, Faq, CtaBand, Footer } fro
 import ScanOverlay from './components/ScanOverlay.jsx';
 import Results from './components/Results.jsx';
 import Lightbox from './components/Lightbox.jsx';
-import { F, galleries, loadMeta, loadSiteSettings, match } from './lib/photos.js';
+import { F, galleries, loadMeta, loadSiteSettings, match, saveResults, loadResults } from './lib/photos.js';
 
 export default function App() {
   const [meta, setMeta] = useState(null);
   const [metaErr, setMetaErr] = useState(null);
   const [scan, setScan] = useState(null);     // { mode: 'camera' | 'upload', file, n }
-  const [res, setRes] = useState(null);       // { yes, maybe, index }
+  const [res, setRes] = useState(null);       // { yes, index }
   const [lb, setLb] = useState(null);         // { list, i }
   const fileRef = useRef(null);
 
@@ -72,17 +72,64 @@ export default function App() {
   // Only offered when the camera can't be used (blocked or missing): pick a photo instead.
   const pickPhoto = useCallback(() => { if (fileRef.current) { fileRef.current.value = ''; fileRef.current.click(); } }, []);
   const closeScan = useCallback(() => setScan(null), []);
-  const closeLb = useCallback(() => setLb(null), []);
-  const openLb = useCallback((list, i) => setLb({ list, i }), []);
+
+  /* The phone's Back button:
+     - the photo viewer adds a history entry (state lb), so Back closes the viewer and nothing else;
+     - the results live at #photos, so Back from them goes to the main page;
+     - the results are also kept for this tab (saveResults), so after Back, a reload or an app's in-app
+       browser they come back with "Back to your photos" instead of a new face scan. */
+  const openLb = useCallback((list, i) => {
+    window.history.pushState(Object.assign({}, window.history.state, { lb: true }), '', window.location.href);
+    setLb({ list, i });
+  }, []);
+  const closeLb = useCallback(() => {
+    if (window.history.state && window.history.state.lb) window.history.back();   // popstate below closes it
+    else setLb(null);
+  }, []);
+  const [hashNow, setHashNow] = useState(window.location.hash);
+  const showRes = useCallback((yes, index, push) => {
+    setRes({ yes, index });
+    if (push) window.history.pushState({ res: true }, '', plainUrl() + '#photos');
+    setHashNow(window.location.hash);
+    window.scrollTo({ top: 0 });
+  }, []);
+  useEffect(() => {
+    // a reload while the viewer was open: forget its history mark (the viewer itself isn't open now)
+    if (window.history.state && window.history.state.lb) window.history.replaceState(Object.assign({}, window.history.state, { lb: false }), '', window.location.href);
+    // one handler for Back/Forward and address changes: the address (hashNow) and the screen change together,
+    // so the "show kept results at #photos" check below never sees the old address with the results gone
+    const onNav = () => {
+      if (!(window.history.state && window.history.state.lb)) setLb(null);
+      if (window.location.hash !== '#photos') setRes(null);
+      setHashNow(window.location.hash);
+    };
+    window.addEventListener('popstate', onNav);
+    window.addEventListener('hashchange', onNav);
+    return () => { window.removeEventListener('popstate', onNav); window.removeEventListener('hashchange', onNav); };
+  }, []);
+  // back at #photos (Forward, or a reload of the results page): show the kept results again
+  useEffect(() => {
+    if (hashNow !== '#photos' || res || !meta) return;
+    const kept = loadResults(meta);
+    if (kept) setRes({ yes: kept.yes, index: meta });
+    else window.history.replaceState(null, '', plainUrl());
+  }, [hashNow, meta, res]);
+  const kept = !res && meta ? loadResults(meta) : null;
 
   const onResults = useCallback((selfies, data) => {
     const r = match(selfies, data);
-    setRes({ ...r, index: data.index });
+    saveResults(r.yes, data.index);
     setScan(null);
-    window.scrollTo({ top: 0 });
-  }, []);
+    showRes(r.yes, data.index, window.location.hash !== '#photos');
+  }, [showRes]);
 
-  const home = () => { setRes(null); if (gal) closeGal(true); window.scrollTo({ top: 0 }); };
+  const home = () => {
+    setRes(null);
+    if (window.location.hash === '#photos') window.history.replaceState(null, '', plainUrl());
+    setHashNow(window.location.hash);
+    if (gal) closeGal(true);
+    window.scrollTo({ top: 0 });
+  };
   const showGal = !res && gal && site.open;
 
   return (
@@ -107,6 +154,13 @@ export default function App() {
           <GalleryPage name={gal.name} subName={gal.sub} meta={meta} metaErr={metaErr} onOpen={openLb} onBack={closeGal} onSub={switchSub} />
         ) : (
           <>
+            {kept && kept.yes.length ? (
+              <div className="back-res">
+                <button type="button" className="btn btn-gold btn-sm" onClick={() => showRes(kept.yes, meta, true)}>
+                  ← Back to your {kept.yes.length} photo{kept.yes.length === 1 ? '' : 's'}
+                </button>
+              </div>
+            ) : null}
             <Hero metaErr={metaErr} site={site} paused={!!scan || !!lb} onScan={startScan} />
             <Marquee meta={meta} />
             <HowItWorks />

@@ -180,6 +180,9 @@ a { color: inherit; }
 .footer-logos { display: flex; justify-content: center; gap: 18px; align-items: center; margin-bottom: 14px; }
 .footer-logos img { height: 46px; width: auto; }
 .footer b { color: var(--maroon); }
+/* "← Back to your photos" after leaving the results: floats at the bottom of the main page */
+.back-res { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 40; }
+.back-res .btn { box-shadow: 0 10px 28px -10px rgba(74,17,21,.55); white-space: nowrap; }
 /* credit: its own quiet line under a thin gold rule, readable without shouting */
 .footer-credit { margin: 22px auto 4px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .fc-rule { width: 64px; height: 1px; margin-bottom: 12px; background: linear-gradient(90deg, transparent, var(--gold), transparent); }

@@ -2,8 +2,15 @@
 export const F = window.FEST || {};
 export const BASE = 'photos/';
 
-const STRICT = (F.FACE_MATCH && F.FACE_MATCH.strict) || 0.36;
-const MAYBE = (F.FACE_MATCH && F.FACE_MATCH.maybe) || 0.28;
+/* Face matching (tuned on the real Culfest photos, Dec 2026: the same person scores about 0.46 and up, look-alike
+   strangers 0.36–0.45):
+   SURE   a photo whose best face scores this much is "your photo".
+   LOW    between LOW and SURE a photo is only shown when that face also looks like (>= LINK) one of the
+          person's clear photos (score >= ANCHOR). Real hard shots (hair over the face, hand on the face) link
+          to the person's other photos; a stranger who just looks similar doesn't. */
+const FM = F.FACE_MATCH || {};
+const num = (v, d) => (typeof v === 'number' && v > 0 && v < 1 ? v : d);
+const SURE = num(FM.sure, 0.45), LOW = num(FM.low, 0.36), LINK = num(FM.link, 0.60), ANCHOR = num(FM.anchor, 0.50);
 
 /* Where each photo lives: thumbnails are always on GitHub (photos/thumbs/).
    Photos indexed with a Drive folder have p.d = Drive file id: viewed and downloaded from Google Drive. */
@@ -81,15 +88,22 @@ export async function prepare(onProgress) {
   return dp;
 }
 
+// cosine similarity of two stored (int8) faces
+function faceSim(q8, a, b) {
+  let s = 0, na = 0, nb = 0;
+  for (let k = 0; k < 512; k++) { const x = q8[a * 512 + k], y = q8[b * 512 + k]; s += x * y; na += x * x; nb += y * y; }
+  return s / (Math.sqrt(na * nb) || 1);
+}
+
 /** Compares the selfie fingerprints with every face in the index.
- *  Returns { yes: [photo index...], maybe: [...] } best match first. */
+ *  Returns { yes: [photo index...] } best match first (see SURE / LOW / LINK / ANCHOR above). */
 export function match(selfies, { index, q8 }) {
   const mean = new Float32Array(512);
   selfies.forEach(e => e.forEach((v, i) => { mean[i] += v; }));
   let n = 0; mean.forEach(v => { n += v * v; }); n = Math.sqrt(n) || 1;
   for (let i = 0; i < 512; i++) mean[i] /= n;
   const temps = selfies.concat([mean]);
-  const best = new Map();
+  const best = new Map();   // photo → { s: best score, f: that face }
   // Galleries (Artistic Memories, Precious Moments…) are browse-only: a face scan only searches the fest photos.
   const skip = index.photos.map(p => isGallery(p.a));
   for (let i = 0; i < index.faces.length; i++) {
@@ -97,19 +111,21 @@ export function match(selfies, { index, q8 }) {
     let s = -1;
     for (const t of temps) s = Math.max(s, window.FaceEngine.simQ(t, q8, i * 512));
     const pi = index.faces[i][0];
-    if (!best.has(pi) || best.get(pi) < s) best.set(pi, s);
+    if (!best.has(pi) || best.get(pi).s < s) best.set(pi, { s, f: i });
   }
-  // the same photo copied into two Drive folders (a day and a gallery) is shown once
+  const all = [...best.entries()].filter(([, b]) => b.s >= LOW);
+  // clear photos of the person (strongest first, at most 150 to keep it fast on phones)
+  const anchors = all.filter(([, b]) => b.s >= ANCHOR).sort((a, b) => b[1].s - a[1].s).slice(0, 150).map(([, b]) => b.f);
+  const keep = all.filter(([, b]) => b.s >= SURE ||
+    anchors.some(a => a !== b.f && faceSim(q8, b.f, a) >= LINK));
+  // the same photo copied into two Drive folders is shown once
   const seen = new Set();
-  const ranked = [...best.entries()].sort((a, b) => b[1] - a[1]).filter(([pi]) => {
+  const ranked = keep.sort((a, b) => b[1].s - a[1].s).filter(([pi]) => {
     const p = index.photos[pi], key = (p.o || p.f) + '|' + (p.s || '');
     if (seen.has(key)) return false;
     seen.add(key); return true;
   });
-  return {
-    yes: ranked.filter(([, s]) => s >= STRICT).map(([pi]) => pi),
-    maybe: ranked.filter(([, s]) => s >= MAYBE && s < STRICT).map(([pi]) => pi).slice(0, 60)
-  };
+  return { yes: ranked.map(([pi]) => pi) };
 }
 
 /** Downloads the given photos as one zip (Drive copy first, else the GitHub preview / thumbnail). */
@@ -163,6 +179,30 @@ function saveBlob(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+
+/** Saves one photo (the original from Drive) without leaving the page. Returns { full } (false = a smaller copy). */
+export async function downloadOne(p) {
+  const r = await fetchOriginal(p);
+  saveBlob(r.blob, (p.o ? p.o.replace(/\.\w+$/, '') : 'Culfest_' + p.f.replace(/\.\w+$/, '')) + '.' + extOf(p, r.blob));
+  return { full: r.full };
+}
+
+/* The search results are kept for this browser tab (photo names only), so Back, a page reload or an app's
+   in-app browser never makes anyone scan again. Cleared when the tab is closed. */
+const RES_KEY = 'culfestResults';
+export function saveResults(yes, index) {
+  try { sessionStorage.setItem(RES_KEY, JSON.stringify({ u: index.updated || '', f: yes.map(pi => index.photos[pi].f) })); } catch (_) { /* private mode: skip */ }
+}
+export function loadResults(index) {
+  try {
+    const j = JSON.parse(sessionStorage.getItem(RES_KEY) || 'null');
+    if (!j || !Array.isArray(j.f)) return null;
+    const pos = new Map(index.photos.map((p, i) => [p.f, i]));
+    const yes = j.f.map(f => pos.get(f)).filter(i => i != null);   // photos removed since are simply left out
+    return yes.length || !j.f.length ? { yes } : null;
+  } catch (_) { return null; }
+}
+export function clearResults() { try { sessionStorage.removeItem(RES_KEY); } catch (_) { /* ignore */ } }
 
 /** Zips the user's photos as the original full-quality files. Big sets are split into
  *  parts of about 150 MB. onStep(done, total). Returns { got, reduced, parts }. */

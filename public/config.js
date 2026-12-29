@@ -36,12 +36,13 @@ window.FEST = {
      If it ever fails, the site falls back to its own copy automatically. */
   MODELS_CDN: 'https://cdn.jsdelivr.net/gh/PixelGokhale/culfest-photos-2026@main/public/models/',
 
-  /* ---------- Face matching strictness ----------
-     strict: photos at or above this score are "your photos".
-     maybe:  photos between maybe and strict go under "Might be you".
-     Strangers' photos showing up?  raise strict (e.g. 0.40).
-     Own photos being missed?       lower strict (e.g. 0.32). */
-  FACE_MATCH: { strict: 0.36, maybe: 0.28 },
+  /* ---------- Face matching (tuned on the real Culfest photos) ----------
+     sure:   a photo scoring this much is "your photo".
+     low:    photos between low and sure are shown only if that face also looks like (link) one of
+             your clear photos (score >= anchor). Hard shots of you pass; look-alike strangers don't.
+     Strangers' photos showing up?  raise sure (e.g. 0.48) or link (e.g. 0.65).
+     Own photos being missed?       lower sure (e.g. 0.42). Change one number at a time. */
+  FACE_MATCH: { sure: 0.45, low: 0.36, link: 0.60, anchor: 0.50 },
 
   COLORS: { background: '#f8f0e1', maroon: '#7a1c1f', gold: '#c9a15a' },
 

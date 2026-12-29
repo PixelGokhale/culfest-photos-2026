@@ -192,8 +192,8 @@ Edit on github.com with ✎. No rebuild knowledge needed. Keep every `'` and `,`
 | `PHOTOS_API_URL` | Part 2 (portal settings, indexer, full-quality "Download all") |
 | `GITHUB_REPO` | The repo the indexer saves to (`owner/name`). Already set. |
 | `MODELS_CDN` | Part 1, step 6 |
-| `FACE_MATCH.strict` | Strangers showing up → raise to `0.40`. Own photos missed → lower to `0.32` |
-| `FACE_MATCH.maybe` | Lower bound for the "Might be you" section |
+| `FACE_MATCH.sure` | Score at which a photo is "yours" (0.45). Strangers showing up → `0.48`. Own photos missed → `0.42` |
+| `FACE_MATCH.low` / `link` / `anchor` | Borderline photos (0.36–0.45) are shown only if that face also looks like one of your clear photos. Leave as they are unless asked |
 | `DAYS` | Choices in the indexer's Day box |
 | `GALLERIES` | The browse-only sections (name + one-line description). Names must match the portal. |
 | `COLORS` | Background, maroon and gold |

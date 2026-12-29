@@ -5,9 +5,9 @@ import PhotoGrid from './PhotoGrid.jsx';
 import { byAlbum, downloadZip } from '../lib/photos.js';
 
 /** "We found N photos of you": fest photos in one grid (days are never shown), gallery photos under the
-    gallery's name, with download-all and "Might be you". */
+    gallery's name, with download-all. Only confident matches are shown (no "Might be you" list). */
 export default function Results({ res, index, onOpen, onAgain }) {
-  const { yes, maybe } = res;
+  const { yes } = res;
   const [zipLabel, setZipLabel] = useState('');
   const groups = byAlbum(yes, index);
   const shown = [...groups.values()].flat();   // the order on screen, so the viewer's ‹ › follow it
@@ -26,7 +26,7 @@ export default function Results({ res, index, onOpen, onAgain }) {
     setZipLabel('');
   };
 
-  const title = yes.length ? `We found ${yes.length} photo${yes.length === 1 ? '' : 's'} of you` : 'No confident matches';
+  const title = yes.length ? `We found ${yes.length} photo${yes.length === 1 ? '' : 's'} of you` : 'No photos found';
 
   return (
     <section className="results">
@@ -51,16 +51,9 @@ export default function Results({ res, index, onOpen, onAgain }) {
           ))
         ) : (
           <div className="notice info empty">
-            We couldn't find a confident match. Check <b>Might be you</b> below, or scan again in good light, facing the camera without glasses or a mask.
+            We couldn't find a photo of you. Scan again in good light, facing the camera, without glasses or a mask.
           </div>
         )}
-
-        {maybe.length ? (
-          <details className="maybe" open={!yes.length}>
-            <summary>Might be you ({maybe.length})</summary>
-            <PhotoGrid list={maybe} index={index} onOpen={onOpen} />
-          </details>
-        ) : null}
       </div>
     </section>
   );
