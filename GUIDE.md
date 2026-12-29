@@ -215,6 +215,11 @@ time its folder is indexed. Photo numbers are never reused.
 Don't remove photos while another laptop is indexing: its next save is refused (safely) and it has to
 reload and press Start again.
 
+**One indexer at a time.** If the indexer is open in two tabs of the same browser, both show a warning;
+while one tab is indexing, removing or resetting, the other can't start, and an idle tab refreshes itself
+whenever another tab saves. Other laptops can't be seen: if two laptops index at once, the second save is
+refused ("changed by someone else"); nothing is lost, just reload that page and press Start again.
+
 ## Starting over (removing the test photos)
 
 In the Photo Indexer, after **Connect**, the red box at the bottom is **Remove all photos…**. Type
