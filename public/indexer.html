@@ -42,6 +42,9 @@
   #preview span { position: absolute; right: 4px; bottom: 4px; background: var(--maroon); color: var(--gold2); font-size: 11px; padding: 1px 6px; border-radius: 99px; }
   details { margin-top: 10px; } summary { cursor: pointer; color: var(--maroon); font-weight: 600; font-size: 13px; }
   ol.hint { padding-left: 20px; margin: 8px 0; }
+  .card.danger { border-color: #e3a29b; background: #fff6f4; }
+  .card.danger h2 { color: #8f1d15; }
+  button.danger-btn { background: #b42318; color: #fff; }
 </style>
 </head>
 <body>
@@ -101,6 +104,14 @@
     <div id="preview"></div>
     <div id="log"></div>
   </div>
+
+  <div class="card danger">
+    <h2>⚠ Start over: remove every photo from the website</h2>
+    <p class="hint" style="margin-top:0">Use this once, to clear the <b>test photos</b> before indexing the final ones.
+      It removes <b>all</b> photos, faces and previews (every day and gallery) from the Find My Photos website.
+      Your Google Drive folders and the folder links in the Admin portal are <b>not touched</b>. Afterwards, index each folder again.</p>
+    <div class="row"><button type="button" id="reset" class="danger-btn" disabled>Remove all photos…</button><span id="resetInfo" class="hint"></span></div>
+  </div>
 </div>
 
 <script>
@@ -125,7 +136,7 @@ const GH = String(F.GITHUB_API || 'https://api.github.com').replace(/\/$/, '');
 const TOKEN_KEY = 'culfestIndexerToken';
 const photosApi = () => String(F.PHOTOS_API_URL || '').trim();
 
-let token = '', head = '', index = null, faceBytes = [], published = 0, pendingThumbs = [], running = false, connected = false;
+let token = '', head = '', index = null, faceBytes = [], published = 0, pendingThumbs = [], running = false, connected = false, resetting = false;
 const RESCAN = new Map();   // photo number → new faces for photos already on the website (applied when saving)
 let rescansUnsaved = 0;     // re-scans already merged into the face list but not saved yet
 let metaUnsaved = 0;        // photos moved to another folder / sub-gallery, not saved yet
@@ -237,7 +248,8 @@ $('pfSel').onchange = () => {
 
 function ready(say) {
   const needSub = isGal($('day').value) && !$('sub').value.trim();
-  $('start').disabled = running || !connected || !$('driveUrl').value.trim() || needSub;
+  $('start').disabled = running || resetting || !connected || !$('driveUrl').value.trim() || needSub;
+  $('reset').disabled = running || resetting || !connected;
   if (say === false || running || !connected) return;
   $('status').textContent = !$('driveUrl').value.trim() ? 'Choose a day or gallery and its Drive folder.'
     : needSub ? 'Type the sub-gallery name (for example Mime).' : 'Ready. Press Start.';
@@ -287,6 +299,7 @@ $('stop').onclick = () => { running = false; $('stop').disabled = true; $('statu
 window.addEventListener('beforeunload', e => { if (running || waiting()) { e.preventDefault(); e.returnValue = ''; } });
 
 $('start').onclick = async () => {
+  if (running || resetting) return;
   running = true; ready(); $('stop').disabled = false;
   const day = $('day').value;
   let failed = 0, added = 0;
@@ -366,7 +379,8 @@ async function processPhoto(blob, f, day, old, sub) {
   const found = (await FaceEngine.detectThorough(work, 0.55))
     .filter(x => Math.min(x.box[2] - x.box[0], x.box[3] - x.box[1]) >= MIN_FACE);
   const pi = old == null ? index.photos.length : old;
-  const name = old == null ? 'p' + String(pi + 1).padStart(5, '0') + '.jpg' : index.photos[old].f;
+  // after "Start over" (index.r = 1, 2…) previews get new names (r1-p00001.jpg), so phones never show a cached test preview
+  const name = old == null ? (index.r ? 'r' + index.r + '-' : '') + 'p' + String(pi + 1).padStart(5, '0') + '.jpg' : index.photos[old].f;
   const bytes = new Int8Array(found.length * 512), faces = [];
   for (let k = 0; k < found.length; k++) {
     const x = found[k];
@@ -464,6 +478,49 @@ async function publish(day) {
   }
   throw new Error('Could not save to GitHub: ' + (lastErr ? lastErr.message : 'unknown error') + '. Check the internet connection.');
 }
+
+/* ---------- Start over: one commit that empties the photo list and deletes every preview pack ----------
+   Drive is never touched. The old photos stay in the repo's history on GitHub, so this can be undone there. */
+$('reset').onclick = async () => {
+  if (running || resetting || !connected) return;
+  const n = published;
+  const typed = prompt(`This removes ALL ${n.toLocaleString('en-IN')} photo(s) from the website (every day and gallery).\n` +
+    'Google Drive is not touched.\n\nType RESET to confirm:');
+  if (typed == null) return;
+  if (typed.trim() !== 'RESET') { $('resetInfo').innerHTML = '<span class="bad">Not removed: you have to type RESET.</span>'; return; }
+  if (waiting() && !confirm(`${waiting()} photo(s) scanned here are not saved yet. They will be thrown away too. Continue?`)) return;
+  resetting = true; ready(false); $('resetInfo').textContent = 'Removing…';
+  try {
+    const now = await headSha();
+    const packs = await gh(`/repos/${REPO}/contents/public/photos/packs?ref=${encodeURIComponent(now)}`, { allow404: true });
+    const list = packs ? await packs.json() : [];
+    if (!Array.isArray(list)) throw new Error('Unexpected answer from GitHub about public/photos/packs.');
+    if (list.length >= 1000) throw new Error('Too many preview packs to remove in one go. Ask for help.');
+    const dir = await gh(`/repos/${REPO}/contents/public/photos?ref=${encodeURIComponent(now)}`, { allow404: true });
+    const dirList = dir ? await dir.json() : [];
+    const hasFaces = Array.isArray(dirList) && dirList.some(f => f.path === 'public/photos/faces.bin');
+    const remote = await ghRaw('public/photos/index.json', now);
+    const old = remote ? JSON.parse(new TextDecoder().decode(remote)) : {};
+    const empty = { v: old.v || 1, q: old.q || 400, r: (Number(old.r) || 0) + 1, updated: new Date().toISOString(), photos: [], faces: [], albums: {} };
+    const tree = [{ path: 'public/photos/index.json', mode: '100644', type: 'blob', sha: await blobSha(new Blob([JSON.stringify(empty)])) }];
+    if (hasFaces) tree.push({ path: 'public/photos/faces.bin', mode: '100644', type: 'blob', sha: null });
+    for (const f of list) if (f.type === 'file') tree.push({ path: f.path, mode: '100644', type: 'blob', sha: null });
+    const base = await (await gh(`/repos/${REPO}/git/commits/${now}`)).json();
+    const t = await (await gh(`/repos/${REPO}/git/trees`, { method: 'POST', body: JSON.stringify({ base_tree: base.tree.sha, tree }) })).json();
+    const removed = (old.photos || []).length;
+    const commit = await (await gh(`/repos/${REPO}/git/commits`, { method: 'POST', body: JSON.stringify({
+      message: `Photos: start over (removed ${removed} photo(s), ${list.length} preview pack(s))`, tree: t.sha, parents: [now] }) })).json();
+    await gh(`/repos/${REPO}/git/refs/heads/${BRANCH}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
+    head = commit.sha; index = empty; faceBytes = []; published = 0; pendingThumbs = []; RESCAN.clear(); rescansUnsaved = 0; metaUnsaved = 0;
+    $('preview').innerHTML = ''; $('bar').style.width = '0';
+    refreshStats(); showSub();
+    log(`— start over: removed ${removed} photo(s) from the website. Drive was not touched.`);
+    $('resetInfo').innerHTML = `<span class="ok">✔ Removed ${removed.toLocaleString('en-IN')} photo(s).</span> The website updates in about 2 minutes. Now index each folder again (step 2 → Start).`;
+    $('ghInfo').innerHTML = `<span class="ok">✔ Connected to ${esc(REPO)}</span>: 0 photos on the website.`;
+  } catch (e) {
+    $('resetInfo').innerHTML = '<span class="bad">Nothing was removed: ' + esc(e.message) + ' Press Connect (step 1) and try again.</span>';
+  } finally { resetting = false; ready(); }
+};
 
 function refreshStats() {
   $('stPhotos').textContent = published.toLocaleString('en-IN');

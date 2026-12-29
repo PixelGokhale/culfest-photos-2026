@@ -201,6 +201,16 @@ Delete the photo from the Drive folder (or move it out of the shared folder). It
 search results, but tapping it or downloading no longer shows the photo. To remove the preview too,
 ask whoever maintains the site to take it out of `public/photos/index.json`.
 
+## Starting over (removing the test photos)
+
+In the Photo Indexer, after **Connect**, the red box at the bottom is **Remove all photos…**. Type
+`RESET` to confirm. It removes every photo, face and preview (all days and galleries) from the website
+in one save. Google Drive and the folder links in the Admin portal are not touched. The website is
+empty about 2 minutes later; then index each folder again (step 2 → **Start**).
+
+The removed photos stay in the repo's history on GitHub, so a reset can be undone there
+(the commit is called "Photos: start over…"). Don't press it while another laptop is indexing.
+
 ## Troubleshooting
 
 | Problem | Fix |
