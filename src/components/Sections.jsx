@@ -107,8 +107,8 @@ export function Privacy() {
 }
 
 /* Galleries anyone can browse without a face scan (Artistic Memories, Precious Moments…).
-   The main page shows one card per gallery; tapping it opens the gallery on its own page,
-   with one button per sub-gallery (Fine Arts, Mime, Awards…). */
+   The main page shows each gallery as a heading with one card per sub-gallery (Mehndi, Mime, Awards…);
+   tapping a card opens that sub-gallery on its own page. */
 export function Galleries({ meta, onPick }) {
   const gs = meta ? galleries(meta) : [];
   if (!gs.length) return null;
@@ -120,30 +120,42 @@ export function Galleries({ meta, onPick }) {
           <Title>Moments for everyone</Title>
           <AnimatedContent distance={20} delay={0.2}><p className="lead" style={{ marginInline: 'auto' }}>Open to all, no face scan needed. Pick a gallery to see its photos.</p></AnimatedContent>
         </div>
-        <AnimatedContent distance={50} stagger={0.12} className="gcards">
-          {gs.map(g => (
-            <button key={g.name} type="button" className="gcard" onClick={() => onPick(g.name)} aria-label={`Open ${g.name}, ${g.count} photos`}>
-              <img src={thumbUrl(meta.photos[g.cover])} alt="" loading="lazy" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} />
-              <span className="gcard-in">
-                <b>{g.name}</b>
-                {g.subs[0].name ? <small>{g.subs.map(s => s.name).join(' · ')}</small> : (g.note ? <small>{g.note}</small> : null)}
-                <em>{g.count} photo{g.count === 1 ? '' : 's'} →</em>
-              </span>
-            </button>
-          ))}
-        </AnimatedContent>
+        {gs.map(g => (
+          <div key={g.name} className="ggroup">
+            <AnimatedContent distance={20}>
+              <h3 className="ggroup-h">{g.name}</h3>
+              {g.note ? <p className="ggroup-note">{g.note}</p> : null}
+            </AnimatedContent>
+            <AnimatedContent distance={50} stagger={0.1} className="gcards">
+              {g.subs.map(s => {
+                const title = s.name || g.name;
+                const n = s.list.length;
+                return (
+                  <button key={s.name || '-'} type="button" className="gcard" onClick={() => onPick(g.name, s.name)} aria-label={`Open ${title}, ${n} photos`}>
+                    <img src={thumbUrl(meta.photos[s.list[0]])} alt="" loading="lazy" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} />
+                    <span className="gcard-in">
+                      <b>{title}</b>
+                      <em>{n} photo{n === 1 ? '' : 's'} →</em>
+                    </span>
+                  </button>
+                );
+              })}
+            </AnimatedContent>
+          </div>
+        ))}
       </div>
     </section>
   );
 }
 
 const STEP = 36;   // photos added each time the end of the grid comes into view
-export function GalleryPage({ name, meta, onOpen, onBack }) {
+export function GalleryPage({ name, subName, meta, onOpen, onBack, onSub }) {
   const g = meta ? galleries(meta).find(x => x.name === name) : null;
-  const [sub, setSub] = useState(0);
+  const sub = g ? Math.max(0, g.subs.findIndex(s => s.name === subName)) : 0;
   const [shown, setShown] = useState(STEP);
   const end = useRef(null);
-  const list = g ? (g.subs[sub] || g.subs[0]).list : [];
+  const list = g ? g.subs[sub].list : [];
+  useEffect(() => { setShown(STEP); }, [name, sub]);
   // load more photos as you scroll (no button)
   useEffect(() => {
     if (!end.current || shown >= list.length) return;
@@ -158,7 +170,7 @@ export function GalleryPage({ name, meta, onOpen, onBack }) {
       <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>← Back</button>
     </div></section>
   );
-  const pick = i => { setSub(i); setShown(STEP); };
+  const pick = i => { if (i !== sub) onSub(g.subs[i].name); };
   return (
     <section className="results gpage">
       <div className="container">

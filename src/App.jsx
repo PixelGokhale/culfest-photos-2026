@@ -18,8 +18,13 @@ export default function App() {
 
   const [site, setSite] = useState({ open: true, notice: '' });   // from the Admin portal's 📸 Photos tab
 
-  // An open gallery lives in the address (#gallery/Artistic%20Memories), so the phone's Back button and shared links work.
-  const galFromHash = () => { const m = /^#gallery\/(.+)$/.exec(window.location.hash); try { return m ? decodeURIComponent(m[1]) : null; } catch (_) { return null; } };
+  // An open gallery lives in the address (#gallery/Artistic%20Memories/Mime), so the phone's Back button and shared links work.
+  // Each part is encoded on its own, so a name containing "/" stays intact.
+  const galFromHash = () => {
+    const m = /^#gallery\/([^/]+)(?:\/([^/]*))?$/.exec(window.location.hash);
+    try { return m ? { name: decodeURIComponent(m[1]), sub: m[2] ? decodeURIComponent(m[2]) : '' } : null; } catch (_) { return null; }
+  };
+  const galHash = (name, sub) => '#gallery/' + encodeURIComponent(name) + (sub ? '/' + encodeURIComponent(sub) : '');
   const [gal, setGal] = useState(galFromHash);
   const lastGal = useRef(null);
 
@@ -35,7 +40,15 @@ export default function App() {
     if (!gal && lastGal.current) requestAnimationFrame(() => document.getElementById('galleries')?.scrollIntoView());
     lastGal.current = gal;
   }, [gal]);
-  const openGal = useCallback(name => { window.location.hash = 'gallery/' + encodeURIComponent(name); }, []);
+  const openGal = useCallback((name, sub) => { window.location.hash = galHash(name, sub); }, []);
+  // switching tabs inside a gallery replaces the address, so Back still goes straight to the cards
+  const switchSub = useCallback(sub => {
+    setGal(g => {
+      if (!g) return g;
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + galHash(g.name, sub));
+      return { name: g.name, sub };
+    });
+  }, []);
   const closeGal = useCallback(() => {
     window.history.pushState(null, '', window.location.pathname + window.location.search);
     setGal(null);
@@ -77,7 +90,7 @@ export default function App() {
         {res ? (
           <Results res={res} index={res.index} onOpen={openLb} onAgain={home} />
         ) : showGal ? (
-          <GalleryPage name={gal} meta={meta} onOpen={openLb} onBack={closeGal} />
+          <GalleryPage name={gal.name} subName={gal.sub} meta={meta} onOpen={openLb} onBack={closeGal} onSub={switchSub} />
         ) : (
           <>
             <Hero metaErr={metaErr} site={site} paused={!!scan || !!lb} onScan={startScan} />
